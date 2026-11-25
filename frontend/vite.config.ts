@@ -24,8 +24,9 @@ export default defineConfig({
 		host: true,
 		port: 5173,
 		strictPort: true,
-		// The browser only talks to this dev server; /api is forwarded to FastAPI (no CORS needed).
-		proxy: { '/api': apiTarget },
+		// The browser only talks to this dev server; /api/… is forwarded to FastAPI (no CORS needed).
+		// The trailing slash matters: without it, pages like /api-docs would be forwarded too.
+		proxy: { '/api/': apiTarget },
 		// Set WATCH_POLLING=true in .env if file changes are not picked up (e.g. repo on a Windows drive).
 		watch: process.env.WATCH_POLLING === 'true' ? { usePolling: true, interval: 300 } : undefined
 	}

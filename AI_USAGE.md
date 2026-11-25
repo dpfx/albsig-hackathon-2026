@@ -16,6 +16,8 @@
 |---|---|---|---|---|---|
 | Vorbereitung | Architektur- und Lösungsvarianten | Empfehlung für eine gemeinsame Docker-Compose-Umgebung; Vergleich MySQL/PostgreSQL und Flask/FastAPI | Stack PostgreSQL + FastAPI + SvelteKit | Entscheidung im Team (PostgreSQL statt des zunächst bevorzugten MySQL) | MySQL und Flask nach Abwägung verworfen |
 | Vorbereitung | Codeerzeugung | Projektgerüst: Docker-Compose-Umgebung, Health-Endpoint, Swagger, je ein Beispiel in Backend und Frontend, Tests | Gerüst ohne Fachlogik | *offen: wer hat was geprüft?* | Ein erster, umfangreicherer Entwurf (Import-Pipeline, Umsetzung der Design Guideline) wurde bewusst verworfen, damit die eigentliche Lösung am Hackathon-Tag entsteht |
+| Vorbereitung | Architektur- und Lösungsvarianten | Recherche und Test von UI-Bibliotheken für SvelteKit 3 | bits-ui und ECharts als Kandidaten (in einer Testumgebung geprüft, noch nicht übernommen) | | shadcn-svelte wegen Kompatibilitätsrisiko mit SvelteKit 3 verworfen; Fuse React verworfen (kommerziell, React statt Svelte) |
+| Vorbereitung | Codeerzeugung | Neutrales Seitenlayout: App-Bar, Navigation, Filterbereich, Inhalt, Detailbereich (Struktur nach Guideline §6), inkl. eingebetteter API-Dokumentation | Layout-Gerüst ohne nemetris-Gestaltung | | Farben, Schrift und Komponenten der Design Guideline bewusst nicht vorbereitet (Teil der Lösung, §18) |
 
 Kategorien laut Aufgabenstellung: Architektur- und Lösungsvarianten · Codeerzeugung und Refactoring ·
 Fehlersuche und Tests · Dokumentation · Unterstützung bei Analyseideen · sprachliche Erklärung von Ergebnissen

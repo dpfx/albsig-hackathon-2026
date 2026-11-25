@@ -91,6 +91,11 @@ If unsure about an API, check the installed types (`node_modules/@sveltejs/kit/t
 Patterns (see `src/routes/examples/`):
 
 - Single-page app (`ssr = false` in `src/routes/+layout.ts`).
+- Layout: `src/routes/+layout.svelte` = app bar + sidebar navigation (add new pages to its
+  `navigation` list; technical pages like the API docs go in `systemNavigation`). Page routes must
+  not start with `/api/`: that prefix is forwarded to the backend. Every page wraps its content in `<PageShell title="…" context="…">` from
+  `#lib/components/PageShell.svelte`, with optional `{#snippet filters()}` (filter bar) and
+  `{#snippet detail()}` (right panel). It sets the browser tab title, so pages need no `<svelte:head>`.
 - Load data in `+page.ts` → `load({ fetch })` with `api.GET('/api/…', { fetch })`; the page receives it as `data`.
 - After a POST/PUT/DELETE call `invalidateAll()` so the load functions run again.
 - `src/lib/api-schema.d.ts` is generated: never edit it. After backend API changes run

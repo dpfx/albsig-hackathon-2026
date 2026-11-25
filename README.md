@@ -28,7 +28,7 @@ Credentials and ports are in `.env` (created from [.env.example](.env.example), 
 All ports only listen on `127.0.0.1`, so nobody else on the network can reach them.
 
 - App: <http://localhost:5173>
-- API docs (Swagger): <http://localhost:8000/api/docs>, also reachable through the app at `/api/docs`
+- API docs (Swagger): inside the app under *System → API-Dokumentation*, or directly at <http://localhost:8000/api/docs>
 - Health check: <http://localhost:8000/api/health>
 - Database: `localhost:5432`, credentials from `.env` (default user/password/db `app`), e.g. for DBeaver, TablePlus, DataGrip
 
@@ -54,7 +54,37 @@ Everything marked `EXAMPLE` exists to show how things work here. Copy the patter
 | | `frontend/src/lib/components/HealthStatus.svelte` | a reusable component with props |
 
 Infrastructure that stays: `/api/health` (backend + database + migration status), Swagger,
-the typed API client (`frontend/src/lib/api.ts`), the test setup, and the Docker setup.
+the typed API client (`frontend/src/lib/api.ts`), the page layout, the test setup, and the Docker setup.
+
+## Page layout
+
+Neutral structure following the design guideline §6. The nemetris look (colours, font) is added
+on the hackathon day, since implementing the guideline is part of the task.
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ App bar (+layout.svelte)                       health status │
+├────────────┬─────────────────────────────────────────────────┤
+│ Navigation │ title · context line          (PageShell)       │
+│ (+layout)  ├─────────────────────────────────────────────────┤
+│            │ filter bar               (optional: `filters`)  │
+│            ├───────────────────────────────┬─────────────────┤
+│            │ main content                  │ detail panel    │
+│            │                               │ (opt.: `detail`)│
+└────────────┴───────────────────────────────┴─────────────────┘
+```
+
+Every page wraps its content in `PageShell` (`frontend/src/lib/components/PageShell.svelte`):
+
+```svelte
+<PageShell title="Alarme" context="15.–20.09. · 1.258 Schraubfälle">
+  {#snippet filters()} … {/snippet}
+  … main content …
+  {#snippet detail()} … {/snippet}
+</PageShell>
+```
+
+`src/routes/examples/+page.svelte` uses all regions.
 
 ## Everyday tasks
 
@@ -62,7 +92,7 @@ the typed API client (`frontend/src/lib/api.ts`), the test setup, and the Docker
 |---|---|
 | **New API endpoint** | Add a function in `backend/app/routers/…` with schemas from `schemas.py` (new router file: register it in `main.py`), then `make types`. The frontend now knows the URL and types: `api.GET('/api/…', { fetch })`. |
 | **Change the database** | Edit `backend/app/models.py`, then `make migration m="what changed"`. **Read the generated file** in `migrations/versions/` before committing. Migrations apply automatically when the backend starts, or run `make migrate`. |
-| **New page** | Create `frontend/src/routes/<name>/+page.svelte`, load data in `+page.ts`, add a link in `src/routes/+layout.svelte`. |
+| **New page** | Create `frontend/src/routes/<name>/+page.svelte` wrapped in `<PageShell title="…">`, load data in `+page.ts`, add one line to the `navigation` list in `src/routes/+layout.svelte`. |
 | **Add a package** | `docker compose exec backend uv add <pkg>` or `docker compose exec frontend npm install <pkg>`. Commit the lock file. Teammates run `make restart`; packages are installed on start. |
 | **Data files** | Put them in `data/`; the backend sees them at `/data`. The folder is git-ignored. |
 | **Tests / checks** | `make test` (backend) · `make check` (frontend types) · `make format` (frontend style) |

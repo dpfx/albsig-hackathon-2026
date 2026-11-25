@@ -6,35 +6,79 @@
 	import { page } from '$app/state';
 	import type { LayoutProps } from './$types';
 
-	// The layout wraps every page. `data` comes from +layout.ts, the page itself is `children`.
+	// The layout wraps every page: app bar on top, navigation on the left, the page itself
+	// (`children`, usually a PageShell) on the right. `data` comes from +layout.ts.
 	let { data, children }: LayoutProps = $props();
 
-	const links = [
+	type NavItem = { href: string; label: string };
+
+	// Main navigation: add one line per new page.
+	const navigation: NavItem[] = [
 		{ href: resolve('/'), label: 'Start' },
 		{ href: resolve('/examples'), label: 'Beispiel' }
 	];
+
+	// Technical pages, shown separately at the bottom of the sidebar.
+	const systemNavigation: NavItem[] = [{ href: resolve('/api-docs'), label: 'API-Dokumentation' }];
+
+	function isActive(href: string): boolean {
+		const path = page.url.pathname;
+		return href === resolve('/') ? path === href : path === href || path.startsWith(`${href}/`);
+	}
 </script>
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<header class="flex items-center gap-6 border-b border-gray-300 bg-white px-6 py-3">
-	<strong>Hackathon</strong>
-	<nav class="flex gap-4">
-		{#each links as link (link.href)}
-			<a
-				href={link.href}
-				aria-current={page.url.pathname === link.href ? 'page' : undefined}
-				class="text-gray-600 hover:text-gray-900 aria-[current=page]:font-semibold aria-[current=page]:text-gray-900"
-			>
-				{link.label}
-			</a>
-		{/each}
-	</nav>
-	<span class="ml-auto"><HealthStatus health={data.health} /></span>
-</header>
+<div class="flex h-screen flex-col">
+	<header class="flex h-12 shrink-0 items-center gap-4 border-b border-gray-300 bg-white px-4">
+		<strong>Hackathon</strong>
+		<span class="ml-auto"><HealthStatus health={data.health} /></span>
+	</header>
 
-<main class="mx-auto max-w-4xl p-6">
-	{@render children()}
-</main>
+	<div class="flex min-h-0 flex-1">
+		<!-- A snippet is a reusable piece of markup inside this file (like a small Blade partial). -->
+		{#snippet navLink(item: NavItem)}
+			{@const active = isActive(item.href)}
+			<li>
+				<a
+					href={item.href}
+					aria-current={active ? 'page' : undefined}
+					class={[
+						'block border-l-4 px-4 py-2 text-sm',
+						active
+							? 'border-gray-900 bg-gray-100 font-semibold'
+							: 'border-transparent text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+					]}
+				>
+					{item.label}
+				</a>
+			</li>
+		{/snippet}
+
+		<nav
+			aria-label="Hauptnavigation"
+			class="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-300 bg-white py-3"
+		>
+			<ul>
+				{#each navigation as item (item.href)}
+					{@render navLink(item)}
+				{/each}
+			</ul>
+
+			<div class="mt-auto border-t border-gray-200 pt-3">
+				<p class="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">System</p>
+				<ul>
+					{#each systemNavigation as item (item.href)}
+						{@render navLink(item)}
+					{/each}
+				</ul>
+			</div>
+		</nav>
+
+		<main class="min-w-0 flex-1 overflow-y-auto">
+			{@render children()}
+		</main>
+	</div>
+</div>
