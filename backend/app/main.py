@@ -1,0 +1,22 @@
+"""FastAPI application. All routes live under /api; Swagger UI at /api/docs."""
+
+import logging
+
+from fastapi import APIRouter, FastAPI
+
+from app.routers import examples, health
+
+logging.basicConfig(level=logging.INFO)
+
+app = FastAPI(
+    title="Hackathon API",
+    version="0.1.0",
+    docs_url="/api/docs",
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
+)
+
+api = APIRouter(prefix="/api")
+api.include_router(health.router)
+api.include_router(examples.router)  # EXAMPLE
+app.include_router(api)

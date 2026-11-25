@@ -1,0 +1,21 @@
+# KI-Dokumentation
+
+> Pflichtabgabe laut Aufgabenstellung: **maximal eine Seite** mit Werkzeugen, wesentlichen Prompts
+> oder Nutzungskategorien, übernommenen Vorschlägen, menschlicher Prüfung sowie veränderten oder
+> verworfenen Empfehlungen. Laufend ergänzen, nicht erst am Ende. Vor der Abgabe kürzen.
+
+## Werkzeuge
+
+| Werkzeug | Eingesetzt für |
+|---|---|
+| Claude Code (Modell Claude Opus 5.5) | Vorbereitung: Entwicklungsumgebung und Projektgerüst |
+
+## Nutzung
+
+| Wann | Kategorie | Zweck / wesentlicher Prompt | Übernommen | Menschliche Prüfung | Geändert / verworfen |
+|---|---|---|---|---|---|
+| Vorbereitung | Architektur- und Lösungsvarianten | Empfehlung für eine gemeinsame Docker-Compose-Umgebung; Vergleich MySQL/PostgreSQL und Flask/FastAPI | Stack PostgreSQL + FastAPI + SvelteKit | Entscheidung im Team (PostgreSQL statt des zunächst bevorzugten MySQL) | MySQL und Flask nach Abwägung verworfen |
+| Vorbereitung | Codeerzeugung | Projektgerüst: Docker-Compose-Umgebung, Health-Endpoint, Swagger, je ein Beispiel in Backend und Frontend, Tests | Gerüst ohne Fachlogik | *offen: wer hat was geprüft?* | Ein erster, umfangreicherer Entwurf (Import-Pipeline, Umsetzung der Design Guideline) wurde bewusst verworfen, damit die eigentliche Lösung am Hackathon-Tag entsteht |
+
+Kategorien laut Aufgabenstellung: Architektur- und Lösungsvarianten · Codeerzeugung und Refactoring ·
+Fehlersuche und Tests · Dokumentation · Unterstützung bei Analyseideen · sprachliche Erklärung von Ergebnissen

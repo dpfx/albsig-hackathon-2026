@@ -1,0 +1,61 @@
+# Development stack: PostgreSQL + FastAPI + SvelteKit, all with hot reload.
+#   make up   (creates .env from .env.example on first run, then: docker compose up)
+# Credentials and ports come from .env. Ports only listen on 127.0.0.1, so other machines on the
+# same network (e.g. venue Wi-Fi) cannot reach the database or the dev servers.
+name: ap-hackathon
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?missing - run 'make up' or copy .env.example to .env}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing - run 'make up' or copy .env.example to .env}"
+      POSTGRES_DB: "${POSTGRES_DB:?missing - run 'make up' or copy .env.example to .env}"
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18+ path (not .../data)
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ./backend
+      target: dev
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}_test
+      WATCHFILES_FORCE_POLLING: ${WATCH_POLLING:-false}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - ./data:/data # data files (CSV etc.) are available at /data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+      WATCH_POLLING: ${WATCH_POLLING:-false}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      # Linux packages stay inside Docker, so a teammate's macOS/Windows
+      # node_modules never ends up in the container.
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  frontend_node_modules:

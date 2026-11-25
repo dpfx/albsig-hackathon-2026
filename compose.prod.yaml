@@ -1,0 +1,17 @@
+# Production-like override: built frontend served by nginx, backend without auto-reload,
+# no source code mounted. Run with:  make prod   ->  http://localhost:8080
+services:
+  backend:
+    build:
+      target: prod
+    volumes: !override
+      - ./data:/data
+    ports: !reset []
+
+  frontend:
+    build:
+      target: prod
+    volumes: !reset []
+    environment: !reset {}
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-8080}:80"

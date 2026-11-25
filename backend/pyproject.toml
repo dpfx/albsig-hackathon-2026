@@ -1,0 +1,28 @@
+[project]
+name = "hackathon-backend"
+version = "0.1.0"
+description = "Python backend: import, validation, analysis and HTTP/JSON API"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20",
+    "fastapi>=0.165",
+    "pandas>=3.1",
+    "psycopg[binary]>=3.3",
+    "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1",
+    "uvicorn[standard]>=0.54",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16",
+    "pytest>=9.2",
+]
+
+[tool.uv]
+# This is an application, not an installable library.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

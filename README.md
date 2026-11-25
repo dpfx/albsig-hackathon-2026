@@ -1,0 +1,107 @@
+# Hackathon Project
+
+Our team's project for the nemetris *Advanced Programming* hackathon: a three-layer application
+(required by the brief) running in Docker. This repo is the **starting point**: working
+infrastructure plus one example per layer, no business logic yet.
+
+```
+Browser ──► frontend  :5173   SvelteKit + TypeScript + Tailwind (single-page app, hot reload)
+               │  /api/* is forwarded
+               ▼
+            backend   :8000   Python + FastAPI + pandas (auto-reload)
+               │
+               ▼
+            db        :5432   PostgreSQL 18 (data kept in a Docker volume)
+```
+
+## Quick start
+
+You need **Docker** (Docker Desktop on macOS/Windows), **git**, and ideally **make**.
+On Windows, clone the repo **inside WSL2** (e.g. `~/projects`), not on `C:\`, or hot reload won't work.
+
+```bash
+git clone <repo-url> && cd <repo-folder>
+make up        # creates .env on the first run; the first start takes a few minutes
+```
+
+Credentials and ports are in `.env` (created from [.env.example](.env.example), git-ignored).
+All ports only listen on `127.0.0.1`, so nobody else on the network can reach them.
+
+- App: <http://localhost:5173>
+- API docs (Swagger): <http://localhost:8000/api/docs>, also reachable through the app at `/api/docs`
+- Health check: <http://localhost:8000/api/health>
+- Database: `localhost:5432`, credentials from `.env` (default user/password/db `app`), e.g. for DBeaver, TablePlus, DataGrip
+
+`make help` lists all commands. No `make`? Install it (`sudo apt install make`) or run the
+`docker compose ...` lines from the [Makefile](Makefile) directly.
+
+> **Before hackathon day:** run `make up` once at home so all images and packages are downloaded.
+> Don't rely on the venue Wi-Fi.
+
+## The examples: one of each pattern
+
+Everything marked `EXAMPLE` exists to show how things work here. Copy the pattern, then delete the example.
+
+| Layer | File | Shows |
+|---|---|---|
+| Database | `backend/app/models.py` → `Example` | a table as a Python class |
+| | `backend/migrations/versions/…_create_example_table.py` | a migration generated from the model |
+| Backend | `backend/app/schemas.py` → `ExampleCreate`, `ExampleOut` | request validation and response shape |
+| | `backend/app/routers/examples.py` | list, create, and a calculation with pandas |
+| | `backend/tests/test_examples.py` | API tests against a separate test database |
+| Frontend | `frontend/src/routes/examples/+page.ts` | loading data from the API before a page renders |
+| | `frontend/src/routes/examples/+page.svelte` | showing data, sending a form, handling validation errors |
+| | `frontend/src/lib/components/HealthStatus.svelte` | a reusable component with props |
+
+Infrastructure that stays: `/api/health` (backend + database + migration status), Swagger,
+the typed API client (`frontend/src/lib/api.ts`), the test setup, and the Docker setup.
+
+## Everyday tasks
+
+| Task | How |
+|---|---|
+| **New API endpoint** | Add a function in `backend/app/routers/…` with schemas from `schemas.py` (new router file: register it in `main.py`), then `make types`. The frontend now knows the URL and types: `api.GET('/api/…', { fetch })`. |
+| **Change the database** | Edit `backend/app/models.py`, then `make migration m="what changed"`. **Read the generated file** in `migrations/versions/` before committing. Migrations apply automatically when the backend starts, or run `make migrate`. |
+| **New page** | Create `frontend/src/routes/<name>/+page.svelte`, load data in `+page.ts`, add a link in `src/routes/+layout.svelte`. |
+| **Add a package** | `docker compose exec backend uv add <pkg>` or `docker compose exec frontend npm install <pkg>`. Commit the lock file. Teammates run `make restart`; packages are installed on start. |
+| **Data files** | Put them in `data/`; the backend sees them at `/data`. The folder is git-ignored. |
+| **Tests / checks** | `make test` (backend) · `make check` (frontend types) · `make format` (frontend style) |
+| **SQL shell** | `make psql` |
+
+## Team rules
+
+- **Business logic belongs in the Python backend.** The frontend only displays results. This is a
+  requirement of the brief.
+- **Migrations:** if two people create migrations in parallel, Alembic reports *multiple heads*.
+  Pull before creating a migration; if it happens anyway, run `make migration-merge`. It's easiest
+  if one person owns `models.py`.
+- **After changing an endpoint**, run `make types` and commit `frontend/src/lib/api-schema.d.ts`.
+- **Never commit the real data.** `data/` is git-ignored.
+- **Log AI usage as you go** in [AI_USAGE.md](AI_USAGE.md). It's a required deliverable.
+- The design rules are in [DESIGN_GUIDELINE_Studenten_V1_1.md](DESIGN_GUIDELINE_Studenten_V1_1.md).
+  Implementing them is part of the hackathon task.
+
+## Editor setup (autocompletion)
+
+The code runs in Docker, so your editor doesn't see the installed packages. For autocompletion,
+install them locally too: `cd frontend && npm install`, and for Python
+[install uv](https://docs.astral.sh/uv/getting-started/installation/) and run `cd backend && uv sync`.
+VS Code then picks up `backend/.venv` and suggests the recommended extensions.
+
+## Production build
+
+`make prod` serves the built frontend via nginx at <http://localhost:8080>, with the backend
+running without auto-reload. Run `make prod-down`, then `make up`, to return to development.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `port is already allocated` | Change the port in `.env` (e.g. `DB_PORT=5433`), then `make up`. |
+| `password authentication failed` after editing `.env` | Credentials only apply to a new database: `docker compose down -v` (**deletes all data**), then `make up`. |
+| `required variable POSTGRES_USER is missing` | There's no `.env`: run `make up`, or `cp .env.example .env`. |
+| Code changes don't reload | Is the repo inside WSL (not on `C:\`)? Otherwise set `WATCH_POLLING=true` in `.env`. |
+| Package missing after `git pull` | `make restart`, or `make build && make up`. |
+| Backend keeps restarting | `docker compose logs backend`. Usually a failing migration or an import error in Python. |
+| Permission denied on generated files (Linux) | Containers run as user id 1000. Check yours with `id -u`. |
+| Start completely fresh | `docker compose down -v` (**deletes all database data**), then `make up`. |

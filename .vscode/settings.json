@@ -1,0 +1,6 @@
+{
+	"files.associations": {
+		"*.css": "tailwindcss"
+	},
+	"python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/bin/python"
+}

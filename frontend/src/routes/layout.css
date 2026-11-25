@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+
+/*
+ * Tailwind v4 has no tailwind.config.js: theme values (colours, fonts, radii, text sizes) are
+ * defined right here with @theme { ... }. See https://tailwindcss.com/docs/theme
+ */
+
+@layer base {
+	html {
+		@apply bg-gray-50 text-gray-900;
+	}
+}

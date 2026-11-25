@@ -1,0 +1,5 @@
+# Always use LF line endings, so files from Windows checkouts still work inside Linux containers.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.svg text eol=lf
