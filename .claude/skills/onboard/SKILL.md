@@ -28,11 +28,16 @@ the only file you create is HANDOFF.md at the end.
   is still correct; update it if they say so. If the section is missing, ask the profile
   questions below and add it.
 - HANDOFF.md doesn't exist: ask the profile questions, then create it from the template in
-  CLAUDE.md with the profile under "Developer".
+  CLAUDE.md with the profile under "Developer". Next steps: on the hackathon day `git pull`
+  and read docs/TASK.md; only one person runs /kickoff, which creates it.
 
-Profile questions, in one short list, answered freely: name, role in the team, background
-(which of Python, FastAPI, SQL, TypeScript, Svelte they know, what is new), how they want
-explanations, anything Claude should always or never do.
+Profile questions, in plain language (several team members are students with little or no
+programming experience), one short list, answered freely:
+- name and role in the team
+- experience: how much have you programmed so far (courses, projects, job)? Which of these
+  have you used: Python, SQL, JavaScript/TypeScript, Git, Docker?
+- explanations: in simple words with every term explained, or short and technical?
+- anything Claude should always or never do
 
 ## 3. Report
 

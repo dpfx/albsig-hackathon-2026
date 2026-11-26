@@ -37,6 +37,10 @@ Updated: <date time> · Branch: <branch> · Last commit: <hash> <subject>
 
 - **Walk through first.** Before changing files, say what you'll change and why, and wait for the
   developer's go. Read-only inspection to answer a question is fine.
+- **Explain at the developer's level** (profile in HANDOFF.md under "Developer"). For people
+  new to programming: explain every change in plain words (what, why, how it fits in),
+  explain technical terms the first time they come up, and make sure they could explain the
+  code in the interview themselves.
 - **Decisions one at a time.** When several tasks, questions or decisions are open, first list them
   all, one sentence each, so the developer sees the whole picture. Then walk through them one by
   one: present the first, wait for the answer, then the next. Never ask about several at once.
