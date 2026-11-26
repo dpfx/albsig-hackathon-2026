@@ -93,6 +93,33 @@ export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
 		/**
+		 * ApiError
+		 * @description Body of a domain error (4xx). Same top level as FastAPI's own errors: {"detail": …}.
+		 */
+		ApiError: {
+			detail: components['schemas']['ApiErrorDetail'];
+		};
+		/** ApiErrorDetail */
+		ApiErrorDetail: {
+			code: components['schemas']['ErrorCode'];
+			/** Params */
+			params?: {
+				[key: string]: string | number;
+			};
+			/**
+			 * Message
+			 * @description German fallback for Swagger and logs; not shown in the UI.
+			 */
+			message: string;
+		};
+		/**
+		 * ErrorCode
+		 * @description Stable codes for domain errors. The UI shows its own text per code
+		 *     (frontend/messages/de.json); `make check` reports a code without a text.
+		 * @enum {string}
+		 */
+		ErrorCode: 'example_not_found';
+		/**
 		 * ExampleCreate
 		 * @description Request body for creating an example. Invalid input is rejected with HTTP 422.
 		 */
@@ -260,7 +287,9 @@ export interface operations {
 				headers: {
 					[name: string]: unknown;
 				};
-				content?: never;
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
 			};
 			/** @description Validation Error */
 			422: {

@@ -1,3 +1,4 @@
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -8,6 +9,15 @@ const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8000';
 
 export default defineConfig({
 	plugins: [
+		// UI texts: messages/<locale>.json are compiled to typed functions in src/lib/paraglide
+		// (generated, git-ignored): `import { m } from '#lib/paraglide/messages.js'`, then `m.key()`.
+		// No URL locales (/de/…): the language comes from a saved choice, the browser, or German.
+		paraglideVitePlugin({
+			project: './project.inlang',
+			outdir: './src/lib/paraglide',
+			strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
+			emitTsDeclarations: true
+		}),
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {

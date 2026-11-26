@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
 	// Frame for every page (regions from the design guideline §6): title + context line,
@@ -22,7 +23,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} · Hackathon</title>
+	<title>{title} · {m.app_name()}</title>
 </svelte:head>
 
 <div class="flex min-h-full flex-col">
@@ -34,7 +35,10 @@
 	</header>
 
 	{#if filters}
-		<section aria-label="Filter" class="border-b border-gray-300 bg-gray-100 px-6 py-3">
+		<section
+			aria-label={m.shell_filters_label()}
+			class="border-b border-gray-300 bg-gray-100 px-6 py-3"
+		>
 			{@render filters()}
 		</section>
 	{/if}
@@ -44,7 +48,7 @@
 			{@render children()}
 		</div>
 		{#if detail}
-			<aside aria-label="Details" class="w-80 shrink-0">
+			<aside aria-label={m.shell_details_label()} class="w-80 shrink-0">
 				<div class="sticky top-6 rounded border border-gray-300 bg-white p-4">
 					{@render detail()}
 				</div>

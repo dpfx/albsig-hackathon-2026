@@ -10,7 +10,8 @@ Everything runs in the `backend` container: `make test`, `docker compose exec ba
 | `app/main.py` | creates the app, registers routers under `/api` |
 | `app/routers/<area>.py` | HTTP layer only: take input, call logic, return a schema. Keep it thin. |
 | `app/services/<area>.py` | business logic as plain functions (create the folder with the first one); tested directly |
-| `app/schemas.py` | Pydantic request/response shapes (they become the OpenAPI spec) |
+| `app/schemas.py` | Pydantic request/response shapes (they become the OpenAPI spec), incl. `ErrorCode` |
+| `app/errors.py` | `api_error(...)`: domain errors with a stable code |
 | `app/models.py` | SQLAlchemy tables |
 | `app/db.py` | engine, `DbSession` dependency |
 | `tests/` | pytest: `client` fixture (TestClient on the test database), `db` fixture (session); tables are emptied after each test |
@@ -21,9 +22,13 @@ Everything runs in the `backend` container: `make test`, `docker compose exec ba
   (it becomes the description in Swagger), `status_code=201` for creates. New router file: register
   it in `app/main.py`.
 - **Validation** lives in the schemas (`Field(min_length=…)`, `Literal[…]`); invalid input gets HTTP
-  422 automatically. Domain errors: `HTTPException(status_code=…, detail="<German message>")`, and
-  list them on the route (`responses={404: {"description": "…"}}`) so Swagger and the frontend
-  types show them.
+  422 automatically (the frontend translates Pydantic's error `type`, never parse `msg`).
+- **No user-facing text from the backend.** The frontend owns all UI text (`frontend/messages/`).
+  - Domain errors: add a code to `ErrorCode`, then
+    `raise api_error(404, ErrorCode.X, "<German fallback>", **params)` and list it on the route:
+    `responses={404: {"model": ApiError}}`. The frontend needs a text for every code.
+  - Analysis results: return structured findings (`{"kind": "trend_rising", "params": {…}}`), not
+    sentences; the frontend builds the sentence.
 - **Models:** SQLAlchemy 2.x typed style (`Mapped[...]`, `mapped_column`). After a change:
   `make migration m="…"`, **read the generated file**, then `make migrate`. Never edit a migration
   teammates may have applied; add a new one. "Multiple heads": `make migration-merge`.

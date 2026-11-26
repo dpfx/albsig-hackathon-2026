@@ -51,7 +51,8 @@ Updated: <date time> · Branch: <branch> · Last commit: <hash> <subject>
 - **Ask first** before: committing or pushing, `make reset-db`, `docker compose down -v`, editing or
   deleting migrations that may already be on teammates' machines, adding dependencies.
 - **Time box.** It's an 8-hour event: choose the simplest thing that works and point out scope creep.
-- **Language:** code, comments and identifiers in English; text shown to users in German.
+- **Language:** code, comments and identifiers in English; text shown to users in German, in
+  `frontend/messages/de.json` (never hardcoded, never from the backend).
 
 ## Workflow: test-driven (backend)
 

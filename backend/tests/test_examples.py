@@ -48,6 +48,14 @@ def test_deleted_example_disappears_from_list(client):
 def test_deleting_unknown_example_returns_404(client):
     response = client.delete("/api/examples/999")
 
-    # Check the message too: without a DELETE route FastAPI already answers 404 "Not Found".
+    # Check the body too: without a DELETE route FastAPI already answers 404 "Not Found".
+    # Domain errors carry a stable code (the frontend translates it), its parameters and a
+    # German fallback message for Swagger and logs.
     assert response.status_code == 404
-    assert response.json() == {"detail": "Beispiel nicht gefunden."}
+    assert response.json() == {
+        "detail": {
+            "code": "example_not_found",
+            "params": {"example_id": 999},
+            "message": "Beispiel nicht gefunden.",
+        }
+    }

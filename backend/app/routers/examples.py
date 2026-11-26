@@ -2,17 +2,18 @@
 
 - list:    read rows from the database and return them
 - create:  validate a JSON body, insert a row
-- delete:  remove a row, 404 with a German message if it doesn't exist
+- delete:  remove a row, 404 with an error code if it doesn't exist
 - summary: load rows into pandas and calculate something in Python
 """
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from sqlalchemy import select
 
 from app.db import DbSession
+from app.errors import api_error
 from app.models import Example
-from app.schemas import ExampleCreate, ExampleOut, ExampleSummary
+from app.schemas import ApiError, ErrorCode, ExampleCreate, ExampleOut, ExampleSummary
 
 router = APIRouter(prefix="/examples", tags=["examples"])
 
@@ -36,14 +37,16 @@ def create_example(payload: ExampleCreate, db: DbSession):
 @router.delete(
     "/{example_id}",
     status_code=204,
-    # FastAPI only sees the HTTPException at runtime; listing it here puts it in Swagger.
-    responses={404: {"description": "Beispiel nicht gefunden."}},
+    # FastAPI only sees the error at runtime; listing it here puts it in Swagger and the TS types.
+    responses={404: {"model": ApiError, "description": "Beispiel nicht gefunden."}},
 )
 def delete_example(example_id: int, db: DbSession) -> None:
     """Delete one example."""
     example = db.get(Example, example_id)
     if example is None:
-        raise HTTPException(status_code=404, detail="Beispiel nicht gefunden.")
+        raise api_error(
+            404, ErrorCode.EXAMPLE_NOT_FOUND, "Beispiel nicht gefunden.", example_id=example_id
+        )
     db.delete(example)
     db.commit()
 

@@ -54,7 +54,9 @@ Everything marked `EXAMPLE` exists to show how things work here. Copy the patter
 | | `frontend/src/lib/components/HealthStatus.svelte` | a reusable component with props |
 
 Infrastructure that stays: `/api/health` (backend + database + migration status), Swagger,
-the typed API client (`frontend/src/lib/api.ts`), the page layout, the test setup, and the Docker setup.
+the typed API client (`frontend/src/lib/api.ts`), the page layout, the UI texts
+(`frontend/messages/de.json`), error codes (`backend/app/errors.py` → `frontend/src/lib/errors.ts`),
+the test setup, and the Docker setup.
 
 ## Page layout
 
@@ -123,6 +125,8 @@ but are not installed. Install commands and pitfalls are in
 | **New API endpoint** | Add a function in `backend/app/routers/…` with schemas from `schemas.py` (new router file: register it in `main.py`), then `make types`. The frontend now knows the URL and types: `api.GET('/api/…', { fetch })`. |
 | **Change the database** | Edit `backend/app/models.py`, then `make migration m="what changed"`. **Read the generated file** in `migrations/versions/` before committing. Migrations apply automatically when the backend starts, or run `make migrate`. |
 | **New page** | Create `frontend/src/routes/<name>/+page.svelte` wrapped in `<PageShell title="…">`, load data in `+page.ts`, add one line to the `navigation` list in `src/routes/+layout.svelte`. |
+| **UI text** | Add a key to `frontend/messages/de.json`, use it as `{m.key()}` (`import { m } from '#lib/paraglide/messages.js'`). Never hardcode text; `make check` catches missing keys. Details: [frontend/CLAUDE.md](frontend/CLAUDE.md#ui-texts-paraglide). |
+| **Domain error** | Backend: add a code to `ErrorCode` in `schemas.py`, `raise api_error(404, ErrorCode.X, "…")`, `responses={404: {"model": ApiError}}`. Then `make types` and add its text in `frontend/src/lib/errors.ts` + `de.json` (`make check` reminds you). |
 | **Add a package** | `docker compose exec backend uv add <pkg>` or `docker compose exec frontend npm install <pkg>`. Commit the lock file. Teammates run `make restart`; packages are installed on start. |
 | **Data files** | Put them in `data/`; the backend sees them at `/data`. The folder is git-ignored. |
 | **Tests / checks** | `make test` (backend) · `make check` (frontend types) · `make format` (frontend style) |

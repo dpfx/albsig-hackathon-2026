@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Schemas } from '#lib/api.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// EXAMPLE component: receives data through props and derives what to display.
 	let { health }: { health: Schemas['Health'] | null } = $props();
@@ -7,10 +8,10 @@
 	const ok = $derived(health?.database === true);
 	const text = $derived(
 		!health
-			? 'Backend nicht erreichbar'
+			? m.health_backend_unreachable()
 			: !health.database
-				? 'Datenbank nicht erreichbar'
-				: 'Backend und Datenbank verbunden'
+				? m.health_database_unreachable()
+				: m.health_ok()
 	);
 </script>
 

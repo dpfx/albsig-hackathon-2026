@@ -2,6 +2,8 @@
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import HealthStatus from '#lib/components/HealthStatus.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { LayoutProps } from './$types';
@@ -10,16 +12,20 @@
 	// (`children`, usually a PageShell) on the right. `data` comes from +layout.ts.
 	let { data, children }: LayoutProps = $props();
 
+	// Tell the browser (screen readers, hyphenation) which language the page is in. Changing the
+	// language reloads the page, so setting it once is enough.
+	document.documentElement.lang = getLocale();
+
 	type NavItem = { href: string; label: string };
 
-	// Main navigation: add one line per new page.
+	// Main navigation: add one line per new page (label text in messages/de.json).
 	const navigation: NavItem[] = [
-		{ href: resolve('/'), label: 'Start' },
-		{ href: resolve('/examples'), label: 'Beispiel' }
+		{ href: resolve('/'), label: m.nav_start() },
+		{ href: resolve('/examples'), label: m.nav_examples() }
 	];
 
 	// Technical pages, shown separately at the bottom of the sidebar.
-	const systemNavigation: NavItem[] = [{ href: resolve('/api-docs'), label: 'API-Dokumentation' }];
+	const systemNavigation: NavItem[] = [{ href: resolve('/api-docs'), label: m.nav_api_docs() }];
 
 	function isActive(href: string): boolean {
 		const path = page.url.pathname;
@@ -33,7 +39,7 @@
 
 <div class="flex h-screen flex-col">
 	<header class="flex h-12 shrink-0 items-center gap-4 border-b border-gray-300 bg-white px-4">
-		<strong>Hackathon</strong>
+		<strong>{m.app_name()}</strong>
 		<span class="ml-auto"><HealthStatus health={data.health} /></span>
 	</header>
 
@@ -58,7 +64,7 @@
 		{/snippet}
 
 		<nav
-			aria-label="Hauptnavigation"
+			aria-label={m.nav_main_label()}
 			class="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-300 bg-white py-3"
 		>
 			<ul>
@@ -68,7 +74,9 @@
 			</ul>
 
 			<div class="mt-auto border-t border-gray-200 pt-3">
-				<p class="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">System</p>
+				<p class="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+					{m.nav_system()}
+				</p>
 				<ul>
 					{#each systemNavigation as item (item.href)}
 						{@render navLink(item)}
