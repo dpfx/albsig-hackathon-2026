@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api } from '#lib/api.ts';
+	import { api, type Schemas } from '#lib/api.ts';
 	import PageShell from '#lib/components/PageShell.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
@@ -13,6 +13,8 @@
 	let value = $state(0);
 	let saving = $state(false);
 	let formError = $state<string | null>(null);
+	let deletingId = $state<number | null>(null); // row whose delete request is running
+	let listError = $state<string | null>(null);
 
 	const number = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 	const format = (n: number | null) => (n === null ? '–' : number.format(n));
@@ -35,6 +37,29 @@
 			formError = 'Backend nicht erreichbar. Bitte erneut versuchen.';
 		} finally {
 			saving = false;
+		}
+	}
+
+	async function remove(example: Schemas['ExampleOut']) {
+		if (!confirm(`„${example.name}“ löschen?`)) return;
+		deletingId = example.id;
+		listError = null;
+		try {
+			const { response } = await api.DELETE('/api/examples/{example_id}', {
+				params: { path: { example_id: example.id } }
+			});
+			if (!response.ok) {
+				// 404: already deleted elsewhere (e.g. another tab); the reload below fixes the list.
+				listError =
+					response.status === 404
+						? 'Beispiel nicht gefunden. Die Liste wurde aktualisiert.'
+						: 'Löschen fehlgeschlagen.';
+			}
+			await invalidateAll(); // re-run load() so the list and summary update
+		} catch {
+			listError = 'Backend nicht erreichbar. Bitte erneut versuchen.';
+		} finally {
+			deletingId = null;
 		}
 	}
 </script>
@@ -74,6 +99,9 @@
 	{/snippet}
 
 	<!-- Main content -->
+	{#if listError}
+		<p role="alert" class="mb-2 text-sm text-red-700">{listError}</p>
+	{/if}
 	{#if data.examples.length === 0}
 		<p class="text-gray-600">Noch keine Einträge. Lege oben einen an.</p>
 	{:else}
@@ -83,6 +111,7 @@
 					<th class="px-3 py-2">Nr.</th>
 					<th class="px-3 py-2">Name</th>
 					<th class="px-3 py-2 text-right">Wert</th>
+					<th class="px-3 py-2"><span class="sr-only">Aktionen</span></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -91,6 +120,17 @@
 						<td class="px-3 py-1.5">{example.id}</td>
 						<td class="px-3 py-1.5">{example.name}</td>
 						<td class="px-3 py-1.5 text-right tabular-nums">{number.format(example.value)}</td>
+						<td class="px-3 py-1.5 text-right">
+							<!-- All buttons are disabled while one delete runs: deletingId tracks one request. -->
+							<button
+								type="button"
+								onclick={() => remove(example)}
+								disabled={deletingId !== null}
+								class="rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-100 disabled:opacity-50"
+							>
+								{deletingId === example.id ? 'Löscht …' : 'Löschen'}
+							</button>
+						</td>
 					</tr>
 				{/each}
 			</tbody>

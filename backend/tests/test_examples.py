@@ -33,3 +33,21 @@ def test_summary_calculates_median(client):
 
 def test_summary_of_no_examples(client):
     assert client.get("/api/examples/summary").json() == {"count": 0, "mean": None, "median": None}
+
+
+def test_deleted_example_disappears_from_list(client):
+    client.post("/api/examples", json={"name": "keep", "value": 1})
+    remove = client.post("/api/examples", json={"name": "remove", "value": 2}).json()
+
+    response = client.delete(f"/api/examples/{remove['id']}")
+
+    assert response.status_code == 204
+    assert [e["name"] for e in client.get("/api/examples").json()] == ["keep"]
+
+
+def test_deleting_unknown_example_returns_404(client):
+    response = client.delete("/api/examples/999")
+
+    # Check the message too: without a DELETE route FastAPI already answers 404 "Not Found".
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Beispiel nicht gefunden."}

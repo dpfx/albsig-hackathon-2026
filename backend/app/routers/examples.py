@@ -2,11 +2,12 @@
 
 - list:    read rows from the database and return them
 - create:  validate a JSON body, insert a row
+- delete:  remove a row, 404 with a German message if it doesn't exist
 - summary: load rows into pandas and calculate something in Python
 """
 
 import pandas as pd
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.db import DbSession
@@ -30,6 +31,16 @@ def create_example(payload: ExampleCreate, db: DbSession):
     db.commit()
     db.refresh(example)
     return example
+
+
+@router.delete("/{example_id}", status_code=204)
+def delete_example(example_id: int, db: DbSession) -> None:
+    """Delete one example. Unknown id: 404 "Beispiel nicht gefunden."."""
+    example = db.get(Example, example_id)
+    if example is None:
+        raise HTTPException(status_code=404, detail="Beispiel nicht gefunden.")
+    db.delete(example)
+    db.commit()
 
 
 @router.get("/summary", response_model=ExampleSummary)
