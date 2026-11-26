@@ -108,6 +108,10 @@ Every page wraps its content in `PageShell` (`frontend/src/lib/components/PageSh
 - **After changing an endpoint**, run `make types` and commit `frontend/src/lib/api-schema.d.ts`.
 - **Never commit the real data.** `data/` is git-ignored.
 - **Log AI usage as you go** in [AI_USAGE.md](AI_USAGE.md). It's a required deliverable.
+- **Working with Claude Code:** the rules are in [CLAUDE.md](CLAUDE.md), [backend/CLAUDE.md](backend/CLAUDE.md)
+  and [frontend/CLAUDE.md](frontend/CLAUDE.md) (backend test-first). The official Svelte skill is in
+  `.claude/skills/`, and the Svelte MCP server is configured in `.mcp.json`: Claude Code asks once
+  whether to allow it. Claude keeps your personal session state in `HANDOFF.md` (git-ignored).
 - The design rules are in [DESIGN_GUIDELINE_Studenten_V1_1.md](DESIGN_GUIDELINE_Studenten_V1_1.md).
   Implementing them is part of the hackathon task.
 

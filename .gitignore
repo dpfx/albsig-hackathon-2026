@@ -1,6 +1,9 @@
 # Local settings
 .env
 
+# Each developer's AI session memory (see CLAUDE.md)
+HANDOFF.md
+
 # Python
 __pycache__/
 .venv/
