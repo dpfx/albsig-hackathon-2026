@@ -15,12 +15,15 @@ Reference: `DESIGN_GUIDELINE_Studenten_V1_1.md` (binding UI rules), `AI_USAGE.md
 `HANDOFF.md` in the repo root is git-ignored: each developer has their own.
 
 - **At session start:** read it if it exists and summarise in two or three lines where we stand.
+  If `docs/TASK.md` exists, read it too: the team's shared understanding of the task (created
+  with `/kickoff`, updated during the day). It wins over your own reading of the task documents.
 - **Update it** after every completed step, before the session ends, and when the developer stops.
 - Keep it short and current: overwrite outdated content, don't append a log. Use this structure:
 
 ```markdown
 # HANDOFF
 Updated: <date time> · Branch: <branch> · Last commit: <hash> <subject>
+## Developer       who I work with: role in the team, background, preferences
 ## Goal            what we're working towards and why
 ## Done            finished steps and decisions (with the reason)
 ## Current state   what works, what's broken or half-done, uncommitted changes

@@ -16,7 +16,9 @@ Browser ──► frontend  :5173   SvelteKit + TypeScript + Tailwind (single-pa
 
 ## Quick start
 
-You need **Docker** (Docker Desktop on macOS/Windows), **git**, and ideally **make**.
+You need **Docker** (Docker Desktop on macOS/Windows), **git**, ideally **make**, and
+**poppler-utils** so Claude Code can read the task PDFs (`sudo apt install poppler-utils`,
+macOS: `brew install poppler`).
 On Windows, clone the repo **inside WSL2** (e.g. `~/projects`), not on `C:\`, or hot reload won't work.
 
 ```bash
@@ -146,6 +148,9 @@ but are not installed. Install commands and pitfalls are in
   and [frontend/CLAUDE.md](frontend/CLAUDE.md) (backend test-first). The official Svelte skill is in
   `.claude/skills/`, and the Svelte MCP server is configured in `.mcp.json`: Claude Code asks once
   whether to allow it. Claude keeps your personal session state in `HANDOFF.md` (git-ignored).
+  **First session on your machine:** run `/onboard` (checks the setup, asks about you, creates
+  your HANDOFF.md). **Hackathon day:** one person runs `/kickoff`, which writes the shared
+  `docs/TASK.md`; everyone else pulls it.
 - The design rules are in [DESIGN_GUIDELINE_Studenten_V1_1.md](DESIGN_GUIDELINE_Studenten_V1_1.md).
   Implementing them is part of the hackathon task.
 
