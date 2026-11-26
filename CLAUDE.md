@@ -34,6 +34,9 @@ Updated: <date time> · Branch: <branch> · Last commit: <hash> <subject>
 
 - **Walk through first.** Before changing files, say what you'll change and why, and wait for the
   developer's go. Read-only inspection to answer a question is fine.
+- **Decisions one at a time.** When several tasks, questions or decisions are open, first list them
+  all, one sentence each, so the developer sees the whole picture. Then walk through them one by
+  one: present the first, wait for the answer, then the next. Never ask about several at once.
 - **Small, reviewable steps.** One feature at a time. After each change: what changed, why, and how
   it was verified. Prefer plain, obvious code over clever abstractions; the team has to defend it.
 - **Never invent domain facts.** KPI definitions (FTTQ, rework rate, NOK rate), column meanings,

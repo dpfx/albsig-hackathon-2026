@@ -86,6 +86,36 @@ Every page wraps its content in `PageShell` (`frontend/src/lib/components/PageSh
 
 `src/routes/examples/+page.svelte` uses all regions.
 
+## Working with the Docker setup
+
+Everything runs in three containers; your machine only needs Docker, git and make. If you know
+Laravel Sail, it's the same idea: `sail artisan …` becomes `docker compose exec backend …`.
+
+| Container | Runs | Your files |
+|---|---|---|
+| `db` | PostgreSQL 18 | none; the data lives in the Docker volume `pgdata` and survives `make down` |
+| `backend` | FastAPI, reloads on every save | `backend/` is mounted at `/app`, `data/` at `/data` |
+| `frontend` | Vite dev server, hot reload in the browser | `frontend/` is mounted at `/app`; `node_modules` lives in its own volume |
+
+- **Edit on your machine, run in the container.** Your editor changes the files; the containers see
+  them immediately. Run project commands with `make …` or `docker compose exec backend|frontend …`,
+  never directly on the host (the only exception is the optional [editor setup](#editor-setup-autocompletion)).
+- **Each start brings a container up to date:** the backend runs `uv sync` and `alembic upgrade head`,
+  the frontend runs `npm install`. That's why `make restart` fixes most problems after a pull.
+- `make ps` shows whether the containers are running, `make logs` what they're doing.
+
+**After `git pull`:**
+
+| What changed | Do |
+|---|---|
+| Only code | Nothing: hot reload picks it up. |
+| `uv.lock`, `package-lock.json` or `backend/migrations/` | `make restart` (installs packages, applies migrations) |
+| A `Dockerfile` or `compose.yaml` | `make up` (rebuilds the images) |
+
+**UI libraries:** bits-ui (accessible components) and ECharts (charts) were tested with this setup
+but are not installed. Install commands and pitfalls are in
+[frontend/CLAUDE.md](frontend/CLAUDE.md#if-needed-tested-not-installed-yet); adding one is a team decision.
+
 ## Everyday tasks
 
 | Task | How |
