@@ -33,9 +33,14 @@ def create_example(payload: ExampleCreate, db: DbSession):
     return example
 
 
-@router.delete("/{example_id}", status_code=204)
+@router.delete(
+    "/{example_id}",
+    status_code=204,
+    # FastAPI only sees the HTTPException at runtime; listing it here puts it in Swagger.
+    responses={404: {"description": "Beispiel nicht gefunden."}},
+)
 def delete_example(example_id: int, db: DbSession) -> None:
-    """Delete one example. Unknown id: 404 "Beispiel nicht gefunden."."""
+    """Delete one example."""
     example = db.get(Example, example_id)
     if example is None:
         raise HTTPException(status_code=404, detail="Beispiel nicht gefunden.")

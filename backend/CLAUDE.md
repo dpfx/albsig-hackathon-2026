@@ -21,7 +21,9 @@ Everything runs in the `backend` container: `make test`, `docker compose exec ba
   (it becomes the description in Swagger), `status_code=201` for creates. New router file: register
   it in `app/main.py`.
 - **Validation** lives in the schemas (`Field(min_length=…)`, `Literal[…]`); invalid input gets HTTP
-  422 automatically. Domain errors: `HTTPException(status_code=…, detail="<German message>")`.
+  422 automatically. Domain errors: `HTTPException(status_code=…, detail="<German message>")`, and
+  list them on the route (`responses={404: {"description": "…"}}`) so Swagger and the frontend
+  types show them.
 - **Models:** SQLAlchemy 2.x typed style (`Mapped[...]`, `mapped_column`). After a change:
   `make migration m="…"`, **read the generated file**, then `make migrate`. Never edit a migration
   teammates may have applied; add a new one. "Multiple heads": `make migration-merge`.

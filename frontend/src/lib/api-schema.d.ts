@@ -60,7 +60,7 @@ export interface paths {
 		post?: never;
 		/**
 		 * Delete Example
-		 * @description Delete one example. Unknown id: 404 "Beispiel nicht gefunden.".
+		 * @description Delete one example.
 		 */
 		delete: operations['delete_example_api_examples__example_id__delete'];
 		options?: never;
@@ -250,6 +250,13 @@ export interface operations {
 		responses: {
 			/** @description Successful Response */
 			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Beispiel nicht gefunden. */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
