@@ -47,10 +47,10 @@ Everything marked `EXAMPLE` exists to show how things work here. Copy the patter
 | Database | `backend/app/models.py` → `Example` | a table as a Python class |
 | | `backend/migrations/versions/…_create_example_table.py` | a migration generated from the model |
 | Backend | `backend/app/schemas.py` → `ExampleCreate`, `ExampleOut` | request validation and response shape |
-| | `backend/app/routers/examples.py` | list, create, and a calculation with pandas |
+| | `backend/app/routers/examples.py` | list, create, delete with a documented 404, and a calculation with pandas |
 | | `backend/tests/test_examples.py` | API tests against a separate test database |
 | Frontend | `frontend/src/routes/examples/+page.ts` | loading data from the API before a page renders |
-| | `frontend/src/routes/examples/+page.svelte` | showing data, sending a form, handling validation errors |
+| | `frontend/src/routes/examples/+page.svelte` | showing data, sending a form, handling validation errors, deleting with confirmation |
 | | `frontend/src/lib/components/HealthStatus.svelte` | a reusable component with props |
 
 Infrastructure that stays: `/api/health` (backend + database + migration status), Swagger,
