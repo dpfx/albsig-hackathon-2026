@@ -9,9 +9,14 @@ ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     PATH="/opt/venv/bin:$PATH"
 
-# Run as uid 1000 so files created in the bind mount (e.g. new migrations)
+# Run as the developer's user/group id (HOST_UID/HOST_GID from .env, default 1000) so the
+# container can write to the bind mount and files it creates there (e.g. new migrations)
 # belong to the developer on Linux/WSL instead of root.
-RUN useradd --create-home --uid 1000 app \
+# --non-unique: the id may already exist in the image (e.g. group 20 on macOS).
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+RUN groupadd --non-unique --gid "$HOST_GID" app \
+    && useradd --non-unique --create-home --uid "$HOST_UID" --gid "$HOST_GID" app \
     && mkdir -p /opt/venv /app \
     && chown app:app /opt/venv /app
 USER app
@@ -20,7 +25,7 @@ WORKDIR /app
 # The virtualenv lives in /opt/venv, outside the /app bind mount, so mounting
 # the source code never hides the installed packages.
 COPY --chown=app:app pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/home/app/.cache/uv,uid=1000 uv sync --frozen
+RUN --mount=type=cache,target=/home/app/.cache/uv,uid=${HOST_UID},gid=${HOST_GID} uv sync --frozen
 
 EXPOSE 8000
 

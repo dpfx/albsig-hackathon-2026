@@ -11,10 +11,12 @@ FRONTEND := $(COMPOSE) exec frontend
 help: ## List all commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-# Create .env from the template if it doesn't exist yet (never overwrites an existing .env).
+# Create .env from the template if it doesn't exist yet (never overwrites an existing .env),
+# plus your user/group id so the containers can write to the code folders (see .env.example).
 .env:
 	cp .env.example .env
-	@echo "Created .env from .env.example"
+	@printf 'HOST_UID=%s\nHOST_GID=%s\n' "$$(id -u)" "$$(id -g)" >> .env
+	@echo "Created .env from .env.example (HOST_UID=$$(id -u), HOST_GID=$$(id -g))"
 
 # --- Stack ---------------------------------------------------------------------------------
 up: .env ## Start everything in the background (builds images if needed)

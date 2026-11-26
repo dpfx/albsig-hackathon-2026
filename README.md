@@ -137,5 +137,5 @@ running without auto-reload. Run `make prod-down`, then `make up`, to return to 
 | Code changes don't reload | Is the repo inside WSL (not on `C:\`)? Otherwise set `WATCH_POLLING=true` in `.env`. |
 | Package missing after `git pull` | `make restart`, or `make build && make up`. |
 | Backend keeps restarting | `docker compose logs backend`. Usually a failing migration or an import error in Python. |
-| Permission denied on generated files (Linux) | Containers run as user id 1000. Check yours with `id -u`. |
+| Permission denied in a container (Linux), e.g. `EACCES` from npm on start | Containers run as `HOST_UID`/`HOST_GID` from `.env` (default 1000). If they differ from `id -u`/`id -g`, fix them in `.env`, then `make down && docker volume rm ap-hackathon_frontend_node_modules && make up`. |
 | Start completely fresh | `docker compose down -v` (**deletes all database data**), then `make up`. |
