@@ -1,84 +1,142 @@
-"""Veränderungserkennung gegen eine Referenz (Lernleitfaden Abschnitt 06-07, docs/TASK.md M7/M8).
+"""Change detection against a reference (Lernleitfaden 05-07, docs/TASK.md M7/M8).
 
-Vergleicht den aktuellen Mittelwert einer Gruppe (Schraubstelle/Variante/Werkstückträger) mit
-einem historischen Referenzmittelwert (z. B. August) und markiert eine Auffälligkeit nur, wenn
-sowohl Referenz als auch aktueller Zeitraum eine Mindestfallzahl haben und der Effekt eine
-Mindestabweichung überschreitet ("Fehlalarme vermeiden", Lernleitfaden Abschnitt 07).
+Effects are measured in multiples of the reference standard deviation (s), not in percent of
+the mean: the screw points spread very differently (angle at A-FS-9 about 0.25°, torque at A-FS-9
+about 12 Nm), so one percentage threshold would miss real drifts at one point and raise false
+alarms at another. All thresholds are team assumptions (TASK.md open question 13) and are
+parameters, so they can be changed in one place.
 
-`min_n`, `min_effect_pct` und `critical_effect_pct` sind **Team-Annahmen**, nicht von den
-Organisatoren vorgegeben (docs/TASK.md, Offene Frage 13) — deshalb Parameter mit Default statt
-fest codiert, leicht austauschbar sobald eine verbindliche Schwelle feststeht.
-
-Ein Treffer ist immer nur eine Auffälligkeit, keine bestätigte Ursache: "Korrelation ist ein
-Hinweis, aber nicht automatisch ein Beweis für die technische Ursache" (docs/TASK.md, K2).
+A finding is an observation, never a confirmed cause (TASK.md K2). Findings are structured
+(`kind` + `params`); the frontend builds the German sentence (backend/CLAUDE.md).
 """
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Literal
 
-from app.services.timeseries import Stats
+from app.services.timeseries import Bucket, Stats
+
+Severity = Literal["warning", "critical"]
 
 
 @dataclass
 class ChangeFinding:
+    kind: Literal["mean_shift", "spread_increase"]
     group: str
     metric: str
-    reference: Stats
-    current: Stats
-    effect_abs: float
-    effect_pct: float
-    severity: str  # "warning" oder "critical" (Team-Annahme, siehe Moduldoc)
+    severity: Severity
+    params: dict[str, float | int | None] = field(default_factory=dict)
 
 
-def detect_change(
+@dataclass
+class Onset:
+    started: date
+    detected: date
+    periods: int
+
+
+def _comparable(reference: Stats, current: Stats, min_n: int) -> bool:
+    return (
+        reference.n >= min_n
+        and current.n >= min_n
+        and reference.mean is not None
+        and current.mean is not None
+        and bool(reference.stddev)
+    )
+
+
+def detect_mean_shift(
     *,
     group: str,
     metric: str,
     reference: Stats,
     current: Stats,
     min_n: int = 30,
-    min_effect_pct: float = 10.0,
-    critical_effect_pct: float = 25.0,
+    min_effect_sd: float = 1.0,
+    critical_effect_sd: float = 2.0,
 ) -> ChangeFinding | None:
-    if reference.mean is None or reference.mean == 0:
+    if not _comparable(reference, current, min_n):
         return None
-    if reference.n < min_n or current.n < min_n:
+    delta = current.mean - reference.mean
+    delta_sd = delta / reference.stddev
+    if abs(delta_sd) < min_effect_sd:
         return None
-    if current.mean is None:
-        return None
-
-    effect_abs = current.mean - reference.mean
-    effect_pct = effect_abs / reference.mean * 100
-    if abs(effect_pct) < min_effect_pct:
-        return None
-
-    severity = "critical" if abs(effect_pct) >= critical_effect_pct else "warning"
     return ChangeFinding(
+        kind="mean_shift",
         group=group,
         metric=metric,
-        reference=reference,
-        current=current,
-        effect_abs=effect_abs,
-        effect_pct=effect_pct,
-        severity=severity,
+        severity="critical" if abs(delta_sd) >= critical_effect_sd else "warning",
+        params={
+            "delta": delta,
+            "delta_pct": delta / reference.mean * 100 if reference.mean else None,
+            "delta_sd": delta_sd,
+            "reference_mean": reference.mean,
+            "reference_n": reference.n,
+            "current_mean": current.mean,
+            "current_n": current.n,
+        },
     )
 
 
-def describe_finding(finding: ChangeFinding) -> dict[str, str]:
-    """Beobachtung und Interpretation getrennt, wie von M14 gefordert (DG §12).
+def detect_spread_increase(
+    *,
+    group: str,
+    metric: str,
+    reference: Stats,
+    current: Stats,
+    min_n: int = 30,
+    min_ratio: float = 1.5,
+    critical_ratio: float = 2.0,
+) -> ChangeFinding | None:
+    """Spread can grow while the mean stays put (Lernleitfaden 05-06)."""
+    if not _comparable(reference, current, min_n) or current.stddev is None:
+        return None
+    ratio = current.stddev / reference.stddev
+    if ratio < min_ratio:
+        return None
+    return ChangeFinding(
+        kind="spread_increase",
+        group=group,
+        metric=metric,
+        severity="critical" if ratio >= critical_ratio else "warning",
+        params={
+            "ratio": ratio,
+            "reference_stddev": reference.stddev,
+            "reference_n": reference.n,
+            "current_stddev": current.stddev,
+            "current_n": current.n,
+        },
+    )
 
-    "Mögliche Einflussfaktoren" wird hier bewusst nicht automatisch erzeugt: die Kurve selbst
-    (Eindrehen/Kopfanlage/Anziehen) liegt nicht vor, nur Endwerte. Eine erfundene Ursache wäre ein
-    Verstoß gegen "Niemals Fachfakten erfinden" — das Feld bleibt frei für eine von Menschen
-    eingetragene Beobachtung (z. B. ein bekannter Stammdatenwechsel wie in B13).
+
+def estimate_onset(
+    buckets: Sequence[Bucket], reference: Stats, *, min_effect_sd: float = 1.0, min_bucket_n: int = 5
+) -> Onset | None:
+    """Since when does the change last? (TASK.md V15)
+
+    Walks back from the latest period while its mean deviates from the reference by at least
+    `min_effect_sd` in the same direction. A period with fewer than `min_bucket_n` cases ends the
+    run, it is too small to count as evidence. None if the latest period is not deviating.
     """
-    direction = "gestiegen" if finding.effect_abs > 0 else "gesunken"
-    beobachtung = (
-        f"{finding.group}: {finding.metric} im Mittel von {finding.reference.mean:g} auf "
-        f"{finding.current.mean:g} {direction} ({finding.effect_pct:+.1f} %), "
-        f"Referenz n={finding.reference.n}, aktuell n={finding.current.n}."
+    if not reference.stddev or reference.mean is None:
+        return None
+
+    def direction(bucket: Bucket) -> int:
+        stats = bucket.stats
+        if stats.n < min_bucket_n or stats.mean is None:
+            return 0
+        delta_sd = (stats.mean - reference.mean) / reference.stddev
+        return 1 if delta_sd >= min_effect_sd else -1 if delta_sd <= -min_effect_sd else 0
+
+    if not buckets or direction(buckets[-1]) == 0:
+        return None
+    trend = direction(buckets[-1])
+    start = len(buckets) - 1
+    while start > 0 and direction(buckets[start - 1]) == trend:
+        start -= 1
+    return Onset(
+        started=buckets[start].period_start,
+        detected=buckets[-1].period_start,
+        periods=len(buckets) - start,
     )
-    interpretation = (
-        "Auffällige Abweichung von der Referenz; technische Ursache nicht bestätigt. "
-        "Korrelation ist ein Hinweis, kein Beweis für eine technische Ursache."
-    )
-    return {"beobachtung": beobachtung, "interpretation": interpretation}

@@ -1,80 +1,121 @@
-"""Veränderungserkennung gegen eine Referenz (Lernleitfaden Abschnitt 06-07, docs/TASK.md M7/M8).
+"""Veränderungserkennung gegen eine Referenz (Lernleitfaden Abschnitte 05-07, TASK.md M7/M8).
 
-Schwellen (min_n, min_effect_pct, critical_effect_pct) sind Team-Annahmen: der Lernleitfaden und
-docs/TASK.md (Offene Frage 13) legen bewusst keine Werte fest. Deshalb Parameter mit Default,
-nicht hartkodiert, und hier klar als Annahme markiert statt als Vorgabe behandelt.
+Schwellen sind Team-Annahmen (docs/TASK.md, Offene Frage 13); sie werden in Vielfachen der
+Referenz-Streuung angegeben, weil die Schraubstellen sehr unterschiedlich streuen (z. B. Winkel
+A-FS-9 ca. 0,25°, Drehmoment A-FS-9 ca. 12 Nm).
 """
+
+from datetime import date
 
 import pytest
 
-from app.services.change_detection import describe_finding, detect_change
-from app.services.timeseries import Stats
+from app.services.change_detection import detect_mean_shift, detect_spread_increase, estimate_onset
+from app.services.timeseries import Bucket, Stats
 
 
-def test_detect_change_flags_the_lernleitfaden_alarm_example():
-    # Lernleitfaden Abschnitt 07 "Welche Evidenz begründet einen Alarm?": Referenz Mittelwert 45°
-    # n=2.000, aktuell Mittelwert 60° n=200, Effekt +15° / +33,3 %.
-    reference = Stats(n=2000, mean=45, median=45, stddev=1.0)
-    current = Stats(n=200, mean=60, median=60, stddev=1.0)
+def test_mean_shift_of_the_lernleitfaden_alarm_example_is_critical():
+    # Lernleitfaden Abschnitt 07: Referenz 45° (n=2.000), aktuell 60° (n=200): +15° / +33,3 %.
+    # Die Streuung nennt das Beispiel nicht; angenommen s = 5° -> Verschiebung um 3 s.
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    current = Stats(n=200, mean=60, median=60, stddev=5)
 
-    finding = detect_change(group="A17", metric="angle", reference=reference, current=current)
+    finding = detect_mean_shift(group="A17", metric="angle", reference=reference, current=current)
 
-    assert finding is not None
-    assert finding.effect_abs == 15
-    assert finding.effect_pct == pytest.approx(33.33, abs=0.01)
+    assert finding.kind == "mean_shift"
     assert finding.severity == "critical"
+    assert finding.params["delta"] == 15
+    assert finding.params["delta_pct"] == pytest.approx(33.33, abs=0.01)
+    assert finding.params["delta_sd"] == 3
+    assert finding.params["reference_n"] == 2000
+    assert finding.params["current_n"] == 200
 
 
-def test_detect_change_suppresses_alarm_for_too_small_a_sample():
-    # docs/TASK.md / Lernleitfaden Abschnitt 07 "Gruppenvergleich": WT-04 hat nur n=10 -
-    # zu wenig Fallzahl für eine belastbare Aussage, selbst bei großem Effekt.
-    reference = Stats(n=2000, mean=45, median=45, stddev=1.0)
-    current = Stats(n=10, mean=60, median=60, stddev=1.0)
+def test_mean_shift_between_one_and_two_sd_is_a_warning():
+    reference = Stats(n=1000, mean=50, median=50, stddev=4)
+    current = Stats(n=1000, mean=56, median=56, stddev=4)
 
-    finding = detect_change(group="A17", metric="angle", reference=reference, current=current)
+    finding = detect_mean_shift(group="A-FS-13", metric="torque", reference=reference, current=current)
 
-    assert finding is None
-
-
-def test_detect_change_suppresses_alarm_for_a_negligible_effect():
-    reference = Stats(n=500, mean=100, median=100, stddev=2.0)
-    current = Stats(n=500, mean=102, median=102, stddev=2.0)
-
-    finding = detect_change(group="A-FS-9", metric="torque", reference=reference, current=current)
-
-    assert finding is None
-
-
-def test_detect_change_uses_warning_below_the_critical_threshold():
-    reference = Stats(n=1000, mean=50, median=50, stddev=2.0)
-    current = Stats(n=1000, mean=56, median=56, stddev=2.0)
-
-    finding = detect_change(group="A-FS-13", metric="torque", reference=reference, current=current)
-
-    assert finding is not None
-    assert finding.effect_pct == pytest.approx(12.0, abs=0.01)
     assert finding.severity == "warning"
+    assert finding.params["delta_sd"] == 1.5
 
 
-def test_detect_change_needs_a_defined_reference_mean():
-    reference = Stats(n=0, mean=None, median=None, stddev=None)
-    current = Stats(n=200, mean=60, median=60, stddev=1.0)
+def test_mean_shift_below_one_sd_is_not_reported():
+    reference = Stats(n=500, mean=100, median=100, stddev=2)
+    current = Stats(n=500, mean=101, median=101, stddev=2)
 
-    finding = detect_change(group="A17", metric="angle", reference=reference, current=current)
-
-    assert finding is None
+    assert detect_mean_shift(group="A-FS-9", metric="torque", reference=reference, current=current) is None
 
 
-def test_describe_finding_separates_observation_from_interpretation():
-    reference = Stats(n=2000, mean=45, median=45, stddev=1.0)
-    current = Stats(n=200, mean=60, median=60, stddev=1.0)
-    finding = detect_change(group="A17", metric="angle", reference=reference, current=current)
+def test_mean_shift_needs_a_minimum_sample_size():
+    # Lernleitfaden Abschnitt 07: WT-04 mit n=10 ist keine belastbare Grundlage.
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    current = Stats(n=10, mean=60, median=60, stddev=5)
 
-    description = describe_finding(finding)
+    assert detect_mean_shift(group="A17", metric="angle", reference=reference, current=current) is None
 
-    assert "A17" in description["beobachtung"]
-    assert "45" in description["beobachtung"]
-    assert "60" in description["beobachtung"]
-    assert "n=2000" in description["beobachtung"]
-    assert "n=200" in description["beobachtung"]
-    assert "nicht bestätigt" in description["interpretation"]
+
+def test_mean_shift_needs_a_reference_spread():
+    reference = Stats(n=1, mean=45, median=45, stddev=None)
+    current = Stats(n=200, mean=60, median=60, stddev=5)
+
+    assert detect_mean_shift(group="A17", metric="angle", reference=reference, current=current) is None
+
+
+def test_spread_increase_with_the_same_mean_is_detected():
+    # Lernleitfaden Abschnitt 05: Prozess A und B haben beide Mittelwert 100 Nm, s = 1,58 Nm
+    # bzw. 7,91 Nm. "Gleicher Mittelwert heißt nicht gleicher Prozess."
+    reference = Stats(n=500, mean=100, median=100, stddev=1.58)
+    current = Stats(n=500, mean=100, median=100, stddev=7.91)
+
+    assert detect_mean_shift(group="A-FS-21", metric="torque", reference=reference, current=current) is None
+    finding = detect_spread_increase(group="A-FS-21", metric="torque", reference=reference, current=current)
+
+    assert finding.kind == "spread_increase"
+    assert finding.severity == "critical"
+    assert finding.params["ratio"] == pytest.approx(5.006, abs=0.001)
+
+
+def test_small_spread_increase_is_not_reported():
+    reference = Stats(n=500, mean=100, median=100, stddev=2.0)
+    current = Stats(n=500, mean=100, median=100, stddev=2.4)
+
+    assert detect_spread_increase(group="A-FS-21", metric="torque", reference=reference, current=current) is None
+
+
+def _day(day: int, mean: float, n: int = 50) -> Bucket:
+    return Bucket(period_start=date(2026, 9, day), stats=Stats(n=n, mean=mean, median=mean, stddev=5))
+
+
+def test_onset_is_the_first_day_of_the_current_deviating_run():
+    # Lernleitfaden Abschnitt 07: "Beginn geschätzt ..., Erkennung ...". Referenz 45°, s = 5°:
+    # Abweichung ab 1 s heißt Mittelwert >= 50° oder <= 40°. Tage 4-6 liegen darüber.
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 45), _day(2, 46), _day(3, 44), _day(4, 52), _day(5, 53), _day(6, 55)]
+
+    onset = estimate_onset(buckets, reference)
+
+    assert onset.started == date(2026, 9, 4)
+    assert onset.detected == date(2026, 9, 6)
+    assert onset.periods == 3
+
+
+def test_no_onset_when_the_latest_period_is_normal():
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 52), _day(2, 53), _day(3, 46)]
+
+    assert estimate_onset(buckets, reference) is None
+
+
+def test_onset_run_ends_at_a_change_of_direction():
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 38), _day(2, 52), _day(3, 53)]
+
+    assert estimate_onset(buckets, reference).started == date(2026, 9, 2)
+
+
+def test_periods_with_too_few_cases_do_not_count_as_deviating():
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 52), _day(2, 53, n=2), _day(3, 54)]
+
+    assert estimate_onset(buckets, reference).started == date(2026, 9, 3)

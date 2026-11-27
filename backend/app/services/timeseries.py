@@ -1,14 +1,16 @@
-"""Lage und Streuung von Prozesswerten (Drehmoment, Drehwinkel) — Lernleitfaden Abschnitt 05.
+"""Location, spread and time series of process values (torque, angle) — Lernleitfaden 05-06.
 
-Mittelwert ist empfindlicher gegenüber Ausreißern als der Median; ein Ausreißer kann ein echter
-Prozessfehler sein und darf nicht automatisch entfernt werden (Lernleitfaden). Alle drei Werte
-sind undefiniert, nicht 0, wenn es keine Werte gibt; die Standardabweichung ist zusätzlich
-undefiniert für n < 2 (Stichprobenformel braucht den Nenner n-1).
+The mean reacts more to outliers than the median; an outlier can be a real process fault and is
+not removed automatically. All values are None (undefined, not 0) without data; the sample
+standard deviation is also None for n < 2 (it divides by n-1).
 """
 
 import statistics
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any, Literal
 
 
 @dataclass
@@ -17,6 +19,12 @@ class Stats:
     mean: float | None
     median: float | None
     stddev: float | None
+
+
+@dataclass
+class Bucket:
+    period_start: date
+    stats: Stats
 
 
 def descriptive_stats(values: Sequence[float]) -> Stats:
@@ -29,3 +37,25 @@ def descriptive_stats(values: Sequence[float]) -> Stats:
         median=statistics.median(values),
         stddev=statistics.stdev(values) if n >= 2 else None,
     )
+
+
+def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:
+    """Measurements used for process statistics (team decision 27.11.).
+
+    Only first attempts (status "10"), so every screw case counts once and first and repeat
+    attempts are not mixed (Lernleitfaden 05). Aborted attempts (plc_status "N") are left out:
+    they carry placeholder values such as 999.99° (TASK.md B11), not a measurement.
+    """
+    return [row[field] for row in rows if row["status"] == "10" and row["plc_status"] != "N"]
+
+
+def bucket_stats(
+    points: Iterable[tuple[datetime, float]], granularity: Literal["day", "week"]
+) -> list[Bucket]:
+    """Stats per calendar day or ISO week (the week starts on Monday), sorted by period."""
+    grouped: dict[date, list[float]] = defaultdict(list)
+    for timestamp, value in points:
+        day = timestamp.date()
+        start = day - timedelta(days=day.weekday()) if granularity == "week" else day
+        grouped[start].append(value)
+    return [Bucket(period_start=start, stats=descriptive_stats(grouped[start])) for start in sorted(grouped)]

@@ -7,7 +7,7 @@ muss für 2, 3 oder mehr Versuche gleich funktionieren, ohne dass die CSV eine e
 oder -Zeile bräuchte.
 """
 
-from app.services.kpi import compute_quality_kpis, is_final_nok
+from app.services.kpi import compare_group_rates, compute_quality_kpis, is_final_nok
 
 
 def test_fttq_rework_and_final_nok_rate_from_lernleitfaden_mini_case_study():
@@ -69,3 +69,27 @@ def test_quality_kpis_are_undefined_for_zero_cases():
     assert result.fttq is None
     assert result.rework_rate is None
     assert result.final_nok_rate is None
+
+
+def test_group_rates_use_the_weighted_overall_rate_and_flag_small_groups():
+    # Lernleitfaden Abschnitt 07 (Werkstückträger): Gesamtquote 121 / 3.510 = 3,45 %, nicht der
+    # ungewichtete Mittelwert der vier Quoten. WT-04 hat nur n=10 -> zu kleine Fallzahl.
+    groups = {"WT-01": (20, 1000), "WT-02": (40, 500), "WT-03": (60, 2000), "WT-04": (1, 10)}
+
+    result = compare_group_rates(groups)
+
+    assert result.n == 3510
+    assert result.events == 121
+    assert round(result.rate * 100, 2) == 3.45
+    by_group = {g.group: g for g in result.groups}
+    assert by_group["WT-02"].rate == 0.08
+    assert by_group["WT-04"].rate == 0.1
+    assert by_group["WT-04"].sufficient is False
+    assert by_group["WT-02"].sufficient is True
+
+
+def test_group_rate_of_an_empty_group_is_undefined():
+    result = compare_group_rates({"WT-99": (0, 0)})
+
+    assert result.rate is None
+    assert result.groups[0].rate is None

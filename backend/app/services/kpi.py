@@ -43,3 +43,34 @@ def compute_quality_kpis(
         rework_rate=reworked_count / n,
         final_nok_rate=final_nok_count / n,
     )
+
+
+@dataclass
+class GroupRate:
+    group: str
+    events: int
+    n: int
+    rate: float | None
+    sufficient: bool  # n >= min_n: enough cases to compare (team assumption, TASK.md question 13)
+
+
+@dataclass
+class GroupComparison:
+    events: int
+    n: int
+    rate: float | None  # weighted: all events / all cases, not the mean of the group rates
+    groups: list[GroupRate]
+
+
+def compare_group_rates(groups: dict[str, tuple[int, int]], *, min_n: int = 30) -> GroupComparison:
+    """Compare groups (screw point, variant, carrier, ...) by rate with n (Lernleitfaden 07).
+
+    `groups` maps a group name to (events, n), e.g. reworked cases and all cases.
+    """
+    rows = [
+        GroupRate(group=g, events=e, n=n, rate=e / n if n else None, sufficient=n >= min_n)
+        for g, (e, n) in groups.items()
+    ]
+    events = sum(r.events for r in rows)
+    n = sum(r.n for r in rows)
+    return GroupComparison(events=events, n=n, rate=events / n if n else None, groups=rows)

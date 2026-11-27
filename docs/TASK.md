@@ -224,15 +224,25 @@ Grenzwerte:
 12. Sind `*_min` / `*_max` Toleranz oder Grenzwert? Einen Sollwert gibt es in den Daten nicht (03 nennt „Sollwert, Toleranz und Grenzwert“).
 13. Sind Alarmschwellen und Schweregrade eine Teamentscheidung? Sie sind nirgends vorgegeben.
 
-    **Team-Annahme (Rollen B+C, 27.11., vorläufig):** `min_n=30` (Mindestfallzahl für Referenz
-    und aktuellen Zeitraum), `min_effect_pct=10%` (ab wann eine Abweichung überhaupt gemeldet
-    wird), `critical_effect_pct=25%` (ab wann „critical" statt „warning"). Umgesetzt in
-    `backend/app/services/change_detection.py` (`detect_change`) als Parameter mit diesen
-    Defaults, nicht hartkodiert — leicht austauschbar, sobald eine verbindliche Schwelle feststeht
-    (Risiko „NOK-Definition offen: Berechnung an einer Stelle halten" gilt hier genauso).
-    Getestet u. a. mit dem Alarmbeispiel aus dem Lernleitfaden (A17: Referenz 45°/n=2.000,
-    aktuell 60°/n=200 → +33,3 % → critical) und dem Fallzahl-Beispiel WT-04 (n=10 → kein Alarm,
-    egal wie groß der Effekt).
+    **Team-Annahme (Rollen B+C, 27.11., vorläufig):** Abweichungen werden in Vielfachen der
+    Referenz-Standardabweichung s gemessen, nicht in % vom Mittelwert. Grund: Die Schraubstellen
+    streuen sehr unterschiedlich (Winkel A-FS-9 ca. 0,25°, Drehmoment A-FS-9 ca. 12 Nm, B16). Eine
+    %-Schwelle würde an der einen Stelle echte Drifts übersehen und an der anderen Fehlalarme
+    auslösen.
+    - Mindestfallzahl `min_n = 30` für Referenz, aktuellen Zeitraum und Gruppenvergleich.
+    - Mittelwertverschiebung: ab 1 s „warning", ab 2 s „critical".
+    - Streuungszunahme bei gleichem Mittelwert: ab Faktor 1,5 „warning", ab 2 „critical".
+    - Beginn einer Veränderung: der erste Tag bzw. die erste Woche der letzten ununterbrochenen
+      Folge von Zeiträumen, die mindestens 1 s in dieselbe Richtung abweichen. Zeiträume mit weniger
+      als 5 Fällen unterbrechen die Folge.
+    - Prozesswerte: nur Erstversuche (Status 10) ohne Abbrüche (`plc_status=N`, Platzhalter B11).
+      So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
+
+    Alle Werte sind Parameter in `backend/app/services/change_detection.py` und `kpi.py`, also an
+    einer Stelle änderbar. Getestet mit dem Alarmbeispiel A17 aus dem Lernleitfaden (45° → 60°,
+    +33,3 %), den Streuungsbeispielen A/B (gleicher Mittelwert, s = 1,58 bzw. 7,91 Nm) und dem
+    Fallzahl-Beispiel WT-04 (n = 10 → kein Alarm). Die Referenz (ganzer August oder ohne
+    Hochlaufphase, Frage 9) wird beim Aufruf übergeben und ist noch nicht festgelegt.
 
 Produktkontext (nachgetragen beim Import, 27.11.):
 
