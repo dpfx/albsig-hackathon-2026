@@ -6,9 +6,10 @@ ISO-8601 timestamps. The csv module reads row by row, so every row keeps its lin
 Validation (team decision 3) checks whether data is technically readable, not whether a screw
 was OK. A header that differs from CSV_COLUMNS rejects the whole file ("invalid_header"). A bad
 row is rejected on its own with a reason code: field_count, missing_value, invalid_timestamp,
-invalid_number, invalid_status, product_mismatch (a product keeps one variant, carrier and
-timestamp: observed for every product in August, a team rule; the first known value wins; to
-relax it, edit PRODUCT_COLUMNS and re-import the file). Unknown plc/torque/angle codes, placeholder values (0, 99.99,
+invalid_number, invalid_status, product_mismatch (a product keeps one variant and timestamp:
+observed for every product in August, a team rule; the first known value wins; the carrier was
+removed after the organisers' answer on 27.11.; to relax it further, edit PRODUCT_COLUMNS and
+re-import the file). Unknown plc/torque/angle codes, placeholder values (0, 99.99,
 999.99) and values outside min-max are stored as delivered: they are quality information.
 
 Duplicate rule (team decision 2): a row is identified by product_id + screw_point_id + status.
@@ -69,7 +70,9 @@ FLOAT_COLUMNS = {
 VALID_STATUSES = {"10", "00"}
 
 # Constant per product: observed for every product in August, team rule (decision 3).
-PRODUCT_COLUMNS = ("product_variant", "fixture_carrier", "production_timestamp")
+# Not the carrier: organisers, 27.11., a carrier can take any product, so a product
+# is not always on the same carrier.
+PRODUCT_COLUMNS = ("product_variant", "production_timestamp")
 
 Key = tuple[str, str, str]  # (product_id, screw_point_id, status)
 

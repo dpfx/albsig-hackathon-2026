@@ -164,8 +164,9 @@ def test_invalid_row_is_rejected_with_reason(db, tmp_path, row, reason):
     assert (rejected.source_line, rejected.reason, rejected.raw_line) == (2, reason, row)
 
 
-# Product consistency (decision 3): a product keeps one variant, carrier and timestamp.
+# Product consistency (decision 3): a product keeps one variant and timestamp.
 # Observed for every product in August, not documented; the first known value wins.
+# The carrier is not part of the rule: organisers, 27.11., a carrier can take any product.
 
 # Another screw point of the same product: a new key, so not a duplicate.
 OTHER_POINT = ROWS[0].replace("A-FS-8;8;", "A-FS-9;9;")
@@ -175,7 +176,6 @@ OTHER_POINT = ROWS[0].replace("A-FS-8;8;", "A-FS-9;9;")
     ("old", "new"),
     [
         ("FS-TEST-01", "FS-TEST-02"),  # variant
-        (";201;", ";202;"),  # carrier
         ("2026-08-03T10:00:00", "2026-08-03T10:00:01"),  # timestamp
     ],
 )
@@ -195,3 +195,12 @@ def test_product_already_stored_with_other_variant_is_rejected(db, tmp_path):
 
     assert (run.rows_inserted, run.rejected) == (0, 1)
     assert db.scalars(select(ImportRejectedRow)).one().reason == "product_mismatch"
+
+
+def test_product_on_another_carrier_is_accepted(db, tmp_path):
+    # Organisers, 27.11.: a carrier can take any product; a product is not always on one carrier.
+    other_carrier = OTHER_POINT.replace(";201;", ";202;")
+
+    run = import_csv_file(db, write_csv(tmp_path, [ROWS[0], other_carrier]))
+
+    assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 2, 0, 0)
