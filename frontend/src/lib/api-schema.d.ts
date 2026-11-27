@@ -232,7 +232,7 @@ export interface paths {
 		 * Get Process Timeseries
 		 * @description Torque or angle of one screw point per day/week, with limits and the August reference band.
 		 *
-		 *     Only first attempts without aborts count (placeholders such as 999.99° stay out, TASK.md B11).
+		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
 		 */
 		get: operations['get_process_timeseries_api_process_timeseries_get'];
 		put?: never;
@@ -783,6 +783,13 @@ export interface components {
 			 */
 			final_nok_rate: number | null;
 			/**
+			 * Final Nok Reasons
+			 * @description Final-NOK cases per reason: plc_nio (PLC N), plc_unconfirmed (V, X, M or unknown code), torque, angle (status 01). A case with several reasons counts per reason.
+			 */
+			final_nok_reasons: {
+				[key: string]: number;
+			};
+			/**
 			 * Period From
 			 * @description Earliest production time in the selection.
 			 */
@@ -839,7 +846,7 @@ export interface components {
 		};
 		/**
 		 * ProcessTimeseries
-		 * @description Torque or angle of one screw point over time. Measurements: first attempts without aborts.
+		 * @description Torque or angle of one screw point over time. Measurements: first attempts with plc_status I.
 		 */
 		ProcessTimeseries: {
 			/** Screw Point Id */

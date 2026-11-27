@@ -38,6 +38,7 @@ from app.services.analysis import (
     load_cases,
     load_limits,
     load_measurements_by_point,
+    nok_reason_counts,
     reference_filters,
 )
 from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
@@ -66,6 +67,7 @@ def kpi_values(cases: list[Case]) -> KpiValues:
         fttq=kpis.fttq,
         rework_rate=kpis.rework_rate,
         final_nok_rate=kpis.final_nok_rate,
+        final_nok_reasons=nok_reason_counts(cases),
         period_from=min(timestamps, default=None),
         period_to=max(timestamps, default=None),
     )
@@ -125,7 +127,7 @@ def get_process_timeseries(
 ):
     """Torque or angle of one screw point per day/week, with limits and the August reference band.
 
-    Only first attempts without aborts count (placeholders such as 999.99° stay out, TASK.md B11).
+    Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
     """
     filters.screw_point_id = screw_point_id
     reference = descriptive_stats(

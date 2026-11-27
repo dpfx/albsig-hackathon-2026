@@ -142,7 +142,7 @@ Sollwerte, Toleranzen vs. Grenzwerte und Alarmschwellen sind in keinem Dokument 
 - **B9** 39 Zeilen von A-FS-7 haben `angle_status 01` bei `plc_status I` und `torque_status 00` (19 × Status 10, 20 × Status 00). Stichprobe: Winkel 8,3–9,9° bei `angle_min_deg` 10°.
 - **B10** Status und Grenzwerte decken sich nicht ganz: 62 Status-10-Zeilen haben `torque_status 01` bei Drehmoment innerhalb min–max, 98 Zeilen `angle_status 01` bei Winkel innerhalb min–max.
 - **B11** In den N-Zeilen kommen vor: Drehmoment 0,00 (30×) und 99,99 (14×), Winkel 999,99 (418×). Sie verzerren Mittelwert und Streuung (z. B. A-FS-13: Mittelwert 8,10, Standardabweichung 2,76 Nm, Median 8,06 Nm).
-  **Präzisierung (Zählung über die ganze CSV, 27.11.):** Alle 612 `N`-Zeilen haben `torque_status=01` **und** `angle_status=01`. Nur 418 davon haben den Winkel-Platzhalter 999,99°. `torque_actual_nm` ist in den Abbruchzeilen meist **kein** fester Platzhalter, sondern ein beliebiger Wert weit unter `torque_min_nm` (Beispiele: 0,2 / 0,4 / 1,31 / 11,3 / 30,3 / 31,1 Nm bei Sollbereich 85–115 bzw. 10,2–13,8 Nm). Abbrüche deshalb über `plc_status=N` erkennen, nicht über einen Vergleich mit festen Platzhalterzahlen, und für Drehmoment-/Winkelstatistiken ausschließen. Hinweis: Die CSV hat CRLF-Zeilenenden; wer die letzte Spalte (`angle_status`) ohne Entfernen des `\r` vergleicht, findet keine Treffer.
+  **Präzisierung (Zählung über die ganze CSV, 27.11.):** Alle 612 `N`-Zeilen haben `torque_status=01` **und** `angle_status=01`. Nur 418 davon haben den Winkel-Platzhalter 999,99°. `torque_actual_nm` ist in den NIO-Zeilen meist **kein** fester Platzhalter, sondern ein beliebiger Wert weit unter `torque_min_nm` (Beispiele: 0,2 / 0,4 / 1,31 / 11,3 / 30,3 / 31,1 Nm bei Sollbereich 85–115 bzw. 10,2–13,8 Nm). NIO-Zeilen deshalb über `plc_status=N` erkennen, nicht über einen Vergleich mit festen Platzhalterzahlen, und für Drehmoment-/Winkelstatistiken ausschließen. Hinweis: Die CSV hat CRLF-Zeilenenden; wer die letzte Spalte (`angle_status`) ohne Entfernen des `\r` vergleicht, findet keine Treffer.
 - **B12** Grenzwerte sind je Schraubstelle konstant; es gibt 4 Grenzwertgruppen.
 - **B13** Stammdatenwechsel: `station_plc` von A-FS-7 ist 050 bis 06.08., danach 130. Die Beschreibungen von A-FS-7/8 ändern sich um den 06.08. A-FS-9/10/11 haben bei 17 Produkten (19.–22.08.) `station_plc` 070 statt 060.
 - **B14** Nacharbeit tritt paarweise auf: A-FS-21 + A-FS-22 und A-FS-23 + A-FS-24 haben identische Anzahlen und erscheinen gemeinsam. 401 von 2.926 Produkten haben mindestens einen Nacharbeitsfall.
@@ -190,11 +190,17 @@ Blockierend für die Kennzahlen:
    - *Erstversuch-NOK* (Schraubfall braucht einen 2., 3., … Versuch) ist zahlengleich mit der
      Nacharbeitsquote (Status 10 mit `attempt_count > 1`). Das ist keine eigene Kennzahl.
    - *Finale NOK-Rate* (Lernleitfaden Abschnitt 04: „endgültig NOK / abgeschlossene Aufgaben“):
-     Ein Schraubfall ist final NOK, wenn seine Status-00-Zeile **irgendeine** Fehler-Kennung trägt:
-     `plc_status=N` oder `torque_status=01` oder `angle_status=01`. Das gilt unabhängig von der
-     Zahl der Versuche. Der Wert wird bei jeder API-Abfrage live berechnet, nichts wird
-     zusätzlich gespeichert. Die Regel steht an einer Stelle: `is_final_nok` in
-     `backend/app/services/kpi.py`.
+     Ein Schraubfall ist final NOK, wenn seine Status-00-Zeile **irgendeinen** Grund trägt. Die API
+     liefert die Gründe mit (`final_nok_reasons`, ein Fall kann mehrere haben):
+     - `plc_nio`: `plc_status=N` (NIO laut PLC-Legende, Frage 4)
+     - `plc_unconfirmed`: `plc_status` V, X, M oder ein unbekannter Code (die Steuerung meldet kein OK)
+     - `torque`: `torque_status=01`
+     - `angle`: `angle_status=01`
+
+     `I` (OK) und `C` (Nachgearbeitet, gilt als OK nach Nacharbeit; die Nacharbeit zählt über
+     `attempt_count`) sind kein Grund. Das gilt unabhängig von der Zahl der Versuche. Der Wert wird
+     bei jeder API-Abfrage live berechnet, nichts wird zusätzlich gespeichert. Die Regel steht an
+     einer Stelle: `final_nok_reasons` in `backend/app/services/kpi.py`.
    - **Beobachtung August:** 20 von 29.260 Schraubfällen sind final NOK (0,07 %), alle an A-FS-7
      und alle über `angle_status=01` (B9). `plc_status=N` und `torque_status=01` kommen auf Status
      00 nie vor.
@@ -223,9 +229,11 @@ Wichtig für Analyse und Alarme:
 
    - **Beobachtung August:** Nur `I` und `N` kommen vor (B7). Nachgearbeitete Schraubfälle tragen
      auf Status 00 `I`, nicht `C`.
-   - **Hinweis für C:** `backend/app/services/timeseries.py` nennt `plc_status N` „Abbruch“. Laut
-     PLC heißt `N` „NIO“. Die Filterung der N-Zeilen aus den Prozesswerten bleibt wegen der
-     Platzhalterwerte (B11) vermutlich sinnvoll, nur die Bezeichnung „Abbruch“ ist eine Annahme.
+   - **Umgesetzt (Rollen B+C, 27.11.):** Bezeichnung im Code auf „NIO“ korrigiert. Für Mittelwert
+     und Streuung zählen jetzt nur noch Erstversuche mit `plc_status=I`, also Messungen, die die
+     Steuerung als OK bestätigt. N (oft Platzhalter, B11) sowie V, X und M (keine bestätigten
+     Messwerte) fallen dort heraus, zählen aber weiter als NOK (Frage 1). Für den August ändert
+     das nichts, weil dort nur I und N vorkommen.
    - Weiterhin offen: Bedeutung von `torque_status` / `angle_status` 00/01 und Kriterien jenseits
      von min–max (B10). Ob die Wellen weitere Codes (C, M, V, X) enthalten, ist unbekannt; der
      Import speichert unbekannte Codes wie geliefert.
@@ -258,7 +266,7 @@ Grenzwerte:
     - Beginn einer Veränderung: der erste Tag bzw. die erste Woche der letzten ununterbrochenen
       Folge von Zeiträumen, die mindestens 1 s in dieselbe Richtung abweichen. Zeiträume mit weniger
       als 5 Fällen unterbrechen die Folge.
-    - Prozesswerte: nur Erstversuche (Status 10) ohne Abbrüche (`plc_status=N`, Platzhalter B11).
+    - Prozesswerte: nur Erstversuche (Status 10) mit `plc_status=I` (siehe Frage 4).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
     - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`, z. B.

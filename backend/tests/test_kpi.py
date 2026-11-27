@@ -7,7 +7,7 @@ muss für 2, 3 oder mehr Versuche gleich funktionieren, ohne dass die CSV eine e
 oder -Zeile bräuchte.
 """
 
-from app.services.kpi import compare_group_rates, compute_quality_kpis, is_final_nok
+from app.services.kpi import compare_group_rates, compute_quality_kpis, final_nok_reasons, is_final_nok
 
 
 def test_fttq_rework_and_final_nok_rate_from_lernleitfaden_mini_case_study():
@@ -58,8 +58,33 @@ def test_final_row_with_torque_flag_is_nok():
     assert is_final_nok(plc_status="I", torque_status="01", angle_status="00") is True
 
 
-def test_final_row_with_plc_abort_is_nok():
+def test_final_row_with_plc_nio_is_nok():
+    # PLC-Legende (TASK.md Frage 4): N = NIO.
     assert is_final_nok(plc_status="N", torque_status="00", angle_status="00") is True
+
+
+def test_reworked_final_row_is_ok():
+    # C = Nachgearbeitet: OK nach Nacharbeit (Team-Entscheidung 27.11.); die Nacharbeit selbst
+    # zählt über attempt_count.
+    assert final_nok_reasons(plc_status="C", torque_status="00", angle_status="00") == []
+
+
+def test_unconfirmed_plc_codes_count_as_nok():
+    # V = nicht übertragen, X = nicht benutzt, M = manuell: kein OK der Steuerung -> NOK mit Grund.
+    for code in ("V", "X", "M"):
+        assert final_nok_reasons(plc_status=code, torque_status="00", angle_status="00") == ["plc_unconfirmed"]
+
+
+def test_unknown_plc_code_counts_as_unconfirmed():
+    assert final_nok_reasons(plc_status="Q", torque_status="00", angle_status="00") == ["plc_unconfirmed"]
+
+
+def test_final_row_can_have_several_reasons():
+    assert final_nok_reasons(plc_status="N", torque_status="01", angle_status="01") == [
+        "plc_nio",
+        "torque",
+        "angle",
+    ]
 
 
 def test_quality_kpis_are_undefined_for_zero_cases():

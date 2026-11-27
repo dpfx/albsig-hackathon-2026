@@ -44,7 +44,7 @@ def test_process_timeseries_has_points_limits_and_reference_band(client, db):
     assert [(p["period_start"], p["n"], p["mean"]) for p in body["points"]] == [("2026-09-01", 1, 60)]
 
 
-def test_process_timeseries_leaves_out_aborted_first_attempts(client, db):
+def test_process_timeseries_leaves_out_nio_first_attempts(client, db):
     add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), angle=45)
     add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), angle=999.99, first_plc_status="N", attempt_count=2)
 

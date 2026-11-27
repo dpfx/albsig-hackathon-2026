@@ -30,6 +30,7 @@ def test_kpi_of_the_lernleitfaden_example(client, db):
         "fttq": 0.5,
         "rework_rate": 0.5,
         "final_nok_rate": 0.25,
+        "final_nok_reasons": {"torque": 1},
         "period_from": "2026-08-03T10:00:00",
         "period_to": "2026-08-06T10:00:00",
     }
@@ -84,6 +85,7 @@ def test_kpi_of_an_empty_selection_is_undefined(client, db):
         "fttq": None,
         "rework_rate": None,
         "final_nok_rate": None,
+        "final_nok_reasons": {},
         "period_from": None,
         "period_to": None,
     }
@@ -148,3 +150,16 @@ def test_groups_are_sorted_in_natural_order(client, db):
     body = client.get("/api/kpi/groups", params={"by": "screw_point_id", "metric": "rework"}).json()
 
     assert [g["group"] for g in body["groups"]] == ["A-FS-7", "A-FS-9", "A-FS-10"]
+
+
+def test_kpi_breaks_final_nok_down_by_reason(client, db):
+    # Ein Fall kann mehrere Gründe haben: Gründe zählen Fälle je Grund, nicht in Summe n.
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), final_flags=("N", "01", "01"), attempt_count=2)
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), final_flags=("I", "00", "01"))
+    add_case(db, product_id="P3", timestamp=datetime(2026, 8, 3, 10), final_flags=("V", "00", "00"))
+    add_case(db, product_id="P4", timestamp=datetime(2026, 8, 3, 11), final_flags=("C", "00", "00"), attempt_count=2)
+
+    current = client.get("/api/kpi").json()["current"]
+
+    assert current["final_nok_rate"] == 0.75
+    assert current["final_nok_reasons"] == {"angle": 2, "plc_nio": 1, "plc_unconfirmed": 1, "torque": 1}
