@@ -22,6 +22,9 @@ Duplicate rule (team decision 2): a row is identified by product_id + screw_poin
 - key stored with identical values  → skip, count as duplicate
 - key stored with different values  → never overwrite; reject with reason "duplicate_conflict"
 The same applies within one file: the first row with a key wins.
+
+After the commit the import announces events.import_finished(db, run), also for a rejected
+file. Listeners live in other modules (e.g. the alarm evaluation of B+C); see app/events.py.
 """
 
 import csv
@@ -34,6 +37,7 @@ from openpyxl import load_workbook
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
+from app.events import import_finished
 from app.models import ImportRejectedRow, ImportRun, ScrewResult
 
 # The 22 columns of the delivered files, in file order.
@@ -110,7 +114,9 @@ class ImportRow:
 
 
 def import_file(db: Session, path: Path) -> ImportRun:
-    """Import one CSV or Excel file in one transaction and record the run with its counters."""
+    """Import one CSV or Excel file in one transaction and record the run with its counters.
+
+    Announces events.import_finished after the commit (listeners: grep on_import_finished)."""
     run = ImportRun(file_name=path.name)
     db.add(run)
     db.flush()  # INSERT now so run.id exists for the rows below (still inside the transaction)
@@ -120,6 +126,7 @@ def import_file(db: Session, path: Path) -> ImportRun:
     except ImportRejected as problem:  # the whole file: nothing is imported
         run.error = problem.reason
         db.commit()
+        import_finished(db, run)  # also announced: listeners decide what to do
         return run
 
     valid = [row for row in rows if row.values is not None]
@@ -155,6 +162,7 @@ def import_file(db: Session, path: Path) -> ImportRun:
     run.duplicates = duplicates
     run.rejected = len(rejected)
     db.commit()  # all or nothing
+    import_finished(db, run)  # after the commit, so listeners see the new rows
     return run
 
 
