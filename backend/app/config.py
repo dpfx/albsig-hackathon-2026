@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     database_url: str
     # Folder with the CSV files to import; the host folder data/ is mounted here (compose.yaml).
     data_dir: Path = Path("/data")
+    # Cache for the analysis endpoints (compose.yaml: redis://redis:6379/0). Empty = no cache.
+    redis_url: str | None = None
 
 
 settings = Settings()

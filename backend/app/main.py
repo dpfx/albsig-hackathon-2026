@@ -4,6 +4,7 @@ import logging
 
 from fastapi import APIRouter, FastAPI
 
+from app import listeners  # noqa: F401  registers the after-import listener
 from app.routers import alarms, analysis, examples, health, imports, notifications
 
 logging.basicConfig(level=logging.INFO)

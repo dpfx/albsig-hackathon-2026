@@ -14,6 +14,8 @@ Everything runs in the `backend` container: `make test`, `docker compose exec ba
 | `app/errors.py` | `api_error(...)`: domain errors with a stable code |
 | `app/models.py` | SQLAlchemy tables |
 | `app/db.py` | engine, `DbSession` dependency |
+| `app/events.py` / `app/listeners.py` | event "import finished" / what runs after it: alarm evaluation, then cache refresh |
+| `app/services/cache.py` | Redis cache for the analysis endpoints (`cached(...)`); cleared on every import, optional (no Redis = compute directly) |
 | `tests/` | pytest: `client` fixture (TestClient on the test database), `db` fixture (session); tables are emptied after each test |
 
 ## Conventions
