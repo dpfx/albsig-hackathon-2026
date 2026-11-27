@@ -1,12 +1,85 @@
 @import 'tailwindcss';
 
 /*
- * Tailwind v4 has no tailwind.config.js: theme values (colours, fonts, radii, text sizes) are
- * defined right here with @theme { ... }. See https://tailwindcss.com/docs/theme
+ * Theme from DESIGN_GUIDELINE_Studenten_V1_1.md (§2–§5). Tailwind 4 turns every --color-x into
+ * classes like bg-x / text-x / border-x. Shapes are square on purpose (team decision: no radii).
  */
+@theme {
+	--font-sans: Inter, Verdana, Arial, sans-serif;
+
+	/* nemetris colours */
+	--color-brand: #f6a900; /* accent only, never a warning; always dark text on it */
+	--color-ink: #21282e; /* primary text, dark app bar */
+	--color-ink-2: #42505c; /* secondary text */
+	--color-muted: #6a7884; /* muted text */
+	--color-line: #d6dce2; /* borders */
+	--color-canvas: #e9e9ea; /* app background */
+	--color-surface: #ffffff; /* panels */
+	--color-surface-2: #f3f6fa; /* toolbars, table heads */
+
+	/* status colours: fixed meaning, always together with text or a symbol */
+	--color-info: #0063b0;
+	--color-warning: #ffce0a;
+	--color-ok: #6daa2d;
+	--color-critical: #df0029;
+
+	/* type scale from §4 */
+	--text-caption: 13px;
+	--text-table: 14px;
+	--text-body: 15px;
+	--text-panel: 18px;
+	--text-section: 22px;
+}
 
 @layer base {
 	html {
-		@apply bg-gray-50 text-gray-900;
+		@apply bg-canvas text-body text-ink;
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--color-ink);
+		outline-offset: 1px;
+	}
+
+	button:not(:disabled),
+	[role='button']:not(:disabled) {
+		cursor: pointer;
+	}
+
+	button:disabled {
+		cursor: not-allowed;
+		opacity: 0.5;
+	}
+}
+
+@layer components {
+	/* Native form controls: square, compact (32 px), thin border. */
+	.control {
+		@apply h-8 border border-line bg-surface px-2 text-table text-ink;
+	}
+
+	.control:hover {
+		@apply border-muted;
+	}
+
+	/* Button groups (presets, Tag/Woche, Aktiv/Alle): the pressed one is orange. */
+	.segment {
+		@apply h-8 border border-line bg-surface px-3 text-table text-ink-2;
+	}
+
+	.segment + .segment {
+		@apply -ml-px;
+	}
+
+	.segment[aria-pressed='true'] {
+		@apply relative z-10 border-ink bg-brand font-semibold text-ink;
+	}
+
+	.btn-primary {
+		@apply h-8 bg-brand px-3 text-table font-semibold text-ink hover:brightness-95;
+	}
+
+	.btn-secondary {
+		@apply h-8 border border-line bg-surface px-3 text-table text-ink hover:border-muted;
 	}
 }

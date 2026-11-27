@@ -2,7 +2,7 @@
 	import type { Schemas } from '#lib/api.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	// EXAMPLE component: receives data through props and derives what to display.
+	// Backend/database status in the dark app bar: square + symbol + text (never colour alone).
 	let { health }: { health: Schemas['Health'] | null } = $props();
 
 	const ok = $derived(health?.database === true);
@@ -15,12 +15,8 @@
 	);
 </script>
 
-<span
-	class={[
-		'rounded px-2 py-0.5 text-sm',
-		ok ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-900'
-	]}
->
+<span class="flex items-center gap-2 text-caption text-line">
+	<span class={['size-2', ok ? 'bg-ok' : 'bg-critical']} aria-hidden="true"></span>
 	<span aria-hidden="true">{ok ? '✓' : '✕'}</span>
 	{text}
 </span>
