@@ -205,6 +205,10 @@ Grenzwerte:
 12. Sind `*_min` / `*_max` Toleranz oder Grenzwert? Einen Sollwert gibt es in den Daten nicht (03 nennt „Sollwert, Toleranz und Grenzwert“).
 13. Sind Alarmschwellen und Schweregrade eine Teamentscheidung? Sie sind nirgends vorgegeben.
 
+Produktkontext (nachgetragen beim Import, 27.11.):
+
+14. Kann ein Produkt mehrere Werkstückträger, Varianten oder Zeitstempel haben? **Beobachtung:** Im August hat jedes Produkt genau einen Wert je Spalte. Der Import weist abweichende Zeilen deshalb derzeit als `product_mismatch` ab. Lockern geht ohne Schemaänderung: `PRODUCT_COLUMNS` anpassen und die Datei erneut importieren.
+
 ## Plan (Vorschlag)
 
 ### MVP in Prioritätsreihenfolge
