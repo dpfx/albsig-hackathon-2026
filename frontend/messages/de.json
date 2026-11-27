@@ -7,6 +7,8 @@
 	"app_name": "Hackathon",
 	"error_backend_unreachable": "Backend nicht erreichbar. Bitte erneut versuchen.",
 	"error_example_not_found": "Beispiel nicht gefunden.",
+	"error_import_file_not_found": "Datei „{file_name}“ nicht im Datenordner gefunden.",
+	"error_import_run_not_found": "Import nicht gefunden.",
 	"error_page_hint": "Seite neu laden. Bleibt der Fehler, die Backend-Logs prüfen:",
 	"error_page_title": "Fehler {status}",
 	"error_unknown": "Unbekannter Fehler. Bitte erneut versuchen.",

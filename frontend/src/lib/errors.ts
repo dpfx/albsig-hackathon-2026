@@ -8,7 +8,10 @@ type ErrorParams = NonNullable<Schemas['ApiErrorDetail']['params']>;
 
 /** One text per backend ErrorCode. A new code without an entry here fails `make check`. */
 const errorTexts: Record<ErrorCode, (params: ErrorParams) => string> = {
-	example_not_found: () => m.error_example_not_found()
+	example_not_found: () => m.error_example_not_found(),
+	import_file_not_found: (params) =>
+		m.error_import_file_not_found({ file_name: String(params.file_name) }),
+	import_run_not_found: () => m.error_import_run_not_found()
 };
 
 /**
