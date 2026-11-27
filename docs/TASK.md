@@ -51,6 +51,7 @@ PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf
 | M14 | Alarmübersicht (Titel, Schweregrad, Status, Erkennungszeitpunkt, Kontext, Kennzahl) und Alarmdetail (Beginn, Schraubstelle/Gruppe, aktuelle Kennzahl, Referenzwert, Fallzahl, Begründung, mögliche Einflussfaktoren, Beobachtung vs. Interpretation) | DG §12 |
 | M15 | Übrige Gestaltungsregeln der Design Guideline (Farben, Light Theme, kein Font-CDN zur Laufzeit, Lade-/Leer-/Fehlerzustände) | DG §2–§16 |
 | M16 | KI-Dokumentation, maximal eine Seite: Werkzeuge, wesentliche Prompts oder Nutzungskategorien, übernommene Vorschläge, menschliche Prüfung, veränderte oder verworfene Empfehlungen | K7; V21 |
+| M17 | **Management-Anforderung (T+5:00):** bei einem Alarm E-Mail verschicken; weitere Benachrichtigungskanäle (z. B. Slack, Teams) sollen später möglich sein. Vorerst nur E-Mail, so einfach wie möglich. Umgesetzt: Kanäle mit `type` + `config` (`/api/notification-channels`, Typ `email`), Versand nur bei neuen Alarmen, Auswertung automatisch nach jedem Import (Event von Rolle A), lokal Mailpit unter <http://localhost:8025> | mündlich, 27.11. (vom Team weitergegeben) |
 
 ### Soll (Empfehlungen)
 

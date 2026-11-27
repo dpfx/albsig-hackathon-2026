@@ -336,6 +336,71 @@ export interface paths {
 		patch: operations['acknowledge_alarm_api_alarms__alarm_id__patch'];
 		trace?: never;
 	};
+	'/api/notification-channels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Channels
+		 * @description All notification channels, oldest first. Passwords are never returned.
+		 */
+		get: operations['list_channels_api_notification_channels_get'];
+		put?: never;
+		/**
+		 * Create Channel
+		 * @description Add a channel. Type "email": SMTP server, login, sender and recipients. New alarms are sent
+		 *     to every enabled channel.
+		 */
+		post: operations['create_channel_api_notification_channels_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/notification-channels/{channel_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Delete Channel
+		 * @description Remove a channel.
+		 */
+		delete: operations['delete_channel_api_notification_channels__channel_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/notification-channels/{channel_id}/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Test Channel
+		 * @description Send a test message, e.g. to check the SMTP settings.
+		 */
+		post: operations['test_channel_api_notification_channels__channel_id__test_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -564,6 +629,46 @@ export interface components {
 			upper: number;
 		};
 		/**
+		 * ChannelCreate
+		 * @description A notification channel. Only type "email" so far; Slack/Teams would add their own type
+		 *     with their own config.
+		 */
+		ChannelCreate: {
+			/** Name */
+			name: string;
+			/**
+			 * Type
+			 * @constant
+			 */
+			type: 'email';
+			/**
+			 * Enabled
+			 * @default true
+			 */
+			enabled: boolean;
+			config: components['schemas']['EmailConfig'];
+		};
+		/** ChannelOut */
+		ChannelOut: {
+			/** Id */
+			id: number;
+			/** Name */
+			name: string;
+			/**
+			 * Type
+			 * @constant
+			 */
+			type: 'email';
+			/** Enabled */
+			enabled: boolean;
+			config: components['schemas']['EmailConfigOut'];
+			/**
+			 * Created At
+			 * Format: date-time
+			 */
+			created_at: string;
+		};
+		/**
 		 * DataFileOut
 		 * @description An importable file (.csv or .xlsx) in the data folder.
 		 */
@@ -579,6 +684,59 @@ export interface components {
 			imported: boolean;
 		};
 		/**
+		 * EmailConfig
+		 * @description SMTP settings of an e-mail channel.
+		 */
+		EmailConfig: {
+			/**
+			 * Host
+			 * @description SMTP server, e.g. 'mailpit' in docker compose.
+			 */
+			host: string;
+			/**
+			 * Port
+			 * @default 587
+			 */
+			port: number;
+			/**
+			 * Security
+			 * @default starttls
+			 * @enum {string}
+			 */
+			security: 'starttls' | 'ssl' | 'none';
+			/** Username */
+			username?: string | null;
+			/**
+			 * Password
+			 * @description Write-only: never returned.
+			 */
+			password?: string | null;
+			/** Sender */
+			sender: string;
+			/** Recipients */
+			recipients: string[];
+		};
+		/** EmailConfigOut */
+		EmailConfigOut: {
+			/** Host */
+			host: string;
+			/** Port */
+			port: number;
+			/**
+			 * Security
+			 * @enum {string}
+			 */
+			security: 'starttls' | 'ssl' | 'none';
+			/** Username */
+			username: string | null;
+			/** Has Password */
+			has_password: boolean;
+			/** Sender */
+			sender: string;
+			/** Recipients */
+			recipients: string[];
+		};
+		/**
 		 * ErrorCode
 		 * @description Stable codes for domain errors. The UI shows its own text per code
 		 *     (frontend/messages/de.json); `make check` reports a code without a text.
@@ -589,7 +747,9 @@ export interface components {
 			| 'import_file_not_found'
 			| 'import_run_not_found'
 			| 'alarm_not_found'
-			| 'alarm_already_resolved';
+			| 'alarm_already_resolved'
+			| 'channel_not_found'
+			| 'notification_failed';
 		/** EvaluationOut */
 		EvaluationOut: {
 			/** Created */
@@ -603,6 +763,16 @@ export interface components {
 			 * @description Open or acknowledged alarms after this evaluation.
 			 */
 			active: number;
+			/**
+			 * Notifications Sent
+			 * @description Messages sent for new alarms (all channels).
+			 */
+			notifications_sent: number;
+			/**
+			 * Notification Errors
+			 * @description Messages that failed; see the backend log.
+			 */
+			notification_errors: number;
 		};
 		/**
 		 * ExampleCreate
@@ -1591,6 +1761,144 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_channels_api_notification_channels_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChannelOut'][];
+				};
+			};
+		};
+	};
+	create_channel_api_notification_channels_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ChannelCreate'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ChannelOut'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	delete_channel_api_notification_channels__channel_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				channel_id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Kanal nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	test_channel_api_notification_channels__channel_id__test_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				channel_id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Kanal nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Versand fehlgeschlagen. */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 		};

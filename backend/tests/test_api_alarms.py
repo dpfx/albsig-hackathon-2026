@@ -45,7 +45,7 @@ def test_a_shift_at_two_screw_points_of_one_station_becomes_one_alarm(client, db
     summary = client.post("/api/alarms/evaluate").json()
     alarms = client.get("/api/alarms").json()
 
-    assert summary == {"created": 1, "updated": 0, "resolved": 0, "active": 1}
+    assert summary == {"created": 1, "updated": 0, "resolved": 0, "active": 1, "notifications_sent": 0, "notification_errors": 0}
     [alarm] = alarms
     assert alarm["kind"] == "mean_shift"
     assert alarm["metric"] == "angle"
@@ -69,7 +69,7 @@ def test_an_ongoing_alarm_is_updated_not_created_again(client, db):
 
     summary = client.post("/api/alarms/evaluate").json()
 
-    assert summary == {"created": 0, "updated": 1, "resolved": 0, "active": 1}
+    assert summary == {"created": 0, "updated": 1, "resolved": 0, "active": 1, "notifications_sent": 0, "notification_errors": 0}
     [alarm] = client.get("/api/alarms").json()
     assert alarm["onset_started"] == "2026-09-01"
     assert alarm["onset_detected"] == "2026-09-04"
@@ -97,7 +97,7 @@ def test_alarm_is_resolved_when_the_latest_day_is_normal_again(client, db):
 
     summary = client.post("/api/alarms/evaluate").json()
 
-    assert summary == {"created": 0, "updated": 0, "resolved": 1, "active": 0}
+    assert summary == {"created": 0, "updated": 0, "resolved": 1, "active": 0, "notifications_sent": 0, "notification_errors": 0}
     [alarm] = client.get("/api/alarms").json()
     assert alarm["status"] == "resolved"
     assert alarm["resolved_at"] is not None

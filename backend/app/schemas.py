@@ -35,6 +35,8 @@ class ErrorCode(StrEnum):
     IMPORT_RUN_NOT_FOUND = "import_run_not_found"
     ALARM_NOT_FOUND = "alarm_not_found"
     ALARM_ALREADY_RESOLVED = "alarm_already_resolved"
+    CHANNEL_NOT_FOUND = "channel_not_found"
+    NOTIFICATION_FAILED = "notification_failed"
 
 
 class ApiErrorDetail(BaseModel):
@@ -285,6 +287,52 @@ class EvaluationOut(BaseModel):
     updated: int
     resolved: int
     active: int = Field(description="Open or acknowledged alarms after this evaluation.")
+    notifications_sent: int = Field(description="Messages sent for new alarms (all channels).")
+    notification_errors: int = Field(description="Messages that failed; see the backend log.")
+
+
+# --- Notification channels --------------------------------------------------------------------
+
+
+class EmailConfig(BaseModel):
+    """SMTP settings of an e-mail channel."""
+
+    host: str = Field(min_length=1, description="SMTP server, e.g. 'mailpit' in docker compose.")
+    port: int = Field(default=587, ge=1, le=65535)
+    security: Literal["starttls", "ssl", "none"] = "starttls"
+    username: str | None = None
+    password: str | None = Field(default=None, description="Write-only: never returned.")
+    sender: str = Field(min_length=3)
+    recipients: list[str] = Field(min_length=1)
+
+
+class EmailConfigOut(BaseModel):
+    host: str
+    port: int
+    security: Literal["starttls", "ssl", "none"]
+    username: str | None
+    has_password: bool
+    sender: str
+    recipients: list[str]
+
+
+class ChannelCreate(BaseModel):
+    """A notification channel. Only type "email" so far; Slack/Teams would add their own type
+    with their own config."""
+
+    name: str = Field(min_length=1, max_length=100)
+    type: Literal["email"]
+    enabled: bool = True
+    config: EmailConfig
+
+
+class ChannelOut(BaseModel):
+    id: int
+    name: str
+    type: Literal["email"]
+    enabled: bool
+    config: EmailConfigOut
+    created_at: datetime
 
 
 # --- EXAMPLE --------------------------------------------------------------------------------

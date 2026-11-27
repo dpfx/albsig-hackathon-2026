@@ -31,6 +31,7 @@ All ports only listen on `127.0.0.1`, so nobody else on the network can reach th
 
 - App: <http://localhost:5173>
 - API docs (Swagger): inside the app under *System → API-Dokumentation*, or directly at <http://localhost:8000/api/docs>
+- Mails (Mailpit, catches the alarm e-mails locally): <http://localhost:8025>
 - Health check: <http://localhost:8000/api/health>
 - Database: `localhost:5432`, credentials from `.env` (default user/password/db `app`), e.g. for DBeaver, TablePlus, DataGrip
 

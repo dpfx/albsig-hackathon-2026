@@ -121,3 +121,20 @@ class Alarm(Base):
     last_evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotificationChannel(Base):
+    """Where alarms are sent. `type` picks the sender; `config` holds its settings.
+
+    Type "email": SMTP host, port, security, login, sender, recipients (app/services/notifications.py).
+    Further types (e.g. Slack, Teams) only need their own config schema and sender function.
+    """
+
+    __tablename__ = "notification_channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    type: Mapped[str]
+    enabled: Mapped[bool] = mapped_column(default=True)
+    config: Mapped[dict] = mapped_column(JSON)  # holds the SMTP password: never returned by the API
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

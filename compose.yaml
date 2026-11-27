@@ -62,6 +62,13 @@ services:
     depends_on:
       - backend
 
+  # Local mail catcher for the alarm e-mails: nothing leaves the machine. Channel settings for
+  # the backend: host "mailpit", port 1025, security "none", no login. Web UI on port 8025.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+
 volumes:
   pgdata:
   frontend_node_modules:
