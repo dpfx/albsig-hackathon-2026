@@ -7,7 +7,7 @@ import pytest
 
 from app.config import get_data_dir
 from app.main import app
-from tests.test_imports import HEADER, ROWS, write_csv
+from tests.test_imports import HEADER, ROWS, XLSX_ROWS, write_csv, write_xlsx
 
 
 @pytest.fixture
@@ -110,3 +110,14 @@ def test_rejected_rows_of_unknown_run_returns_404(client, data_dir):
 
     assert response.status_code == 404
     assert response.json()["detail"]["code"] == "import_run_not_found"
+
+
+def test_xlsx_files_are_listed_and_imported(client, data_dir):
+    write_xlsx(data_dir, XLSX_ROWS, name="wave.xlsx")
+
+    files = client.get("/api/imports/files").json()
+    response = client.post("/api/imports", json={"file_name": "wave.xlsx"})
+
+    assert [f["file_name"] for f in files] == ["wave.xlsx"]
+    assert response.status_code == 201
+    assert response.json()["rows_inserted"] == 2

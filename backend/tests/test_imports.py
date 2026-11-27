@@ -7,10 +7,11 @@ semicolon, decimal comma, UTF-8 with BOM, ISO-8601 timestamps. Real data never g
 from datetime import datetime
 
 import pytest
+from openpyxl import Workbook
 from sqlalchemy import func, select
 
 from app.models import ImportRejectedRow, ImportRun, ScrewResult
-from app.services.imports import import_csv_file
+from app.services.imports import import_file
 
 # The 22 columns in the order of the delivered August file.
 HEADER = (
@@ -38,7 +39,7 @@ def write_csv(tmp_path, rows, name="test.csv"):
 
 
 def test_import_stores_every_row_with_parsed_values(db, tmp_path):
-    import_csv_file(db, write_csv(tmp_path, ROWS))
+    import_file(db, write_csv(tmp_path, ROWS))
 
     results = db.scalars(select(ScrewResult).order_by(ScrewResult.source_line)).all()
     assert len(results) == 2
@@ -53,7 +54,7 @@ def test_import_stores_every_row_with_parsed_values(db, tmp_path):
 
 
 def test_import_records_run_with_counts(db, tmp_path):
-    import_csv_file(db, write_csv(tmp_path, ROWS))
+    import_file(db, write_csv(tmp_path, ROWS))
 
     run = db.scalars(select(ImportRun)).one()
     assert run.file_name == "test.csv"
@@ -66,9 +67,9 @@ def test_import_records_run_with_counts(db, tmp_path):
 
 def test_reimporting_the_same_file_adds_nothing_and_counts_duplicates(db, tmp_path):
     path = write_csv(tmp_path, ROWS)
-    import_csv_file(db, path)
+    import_file(db, path)
 
-    second = import_csv_file(db, path)
+    second = import_file(db, path)
 
     assert (second.rows_read, second.rows_inserted, second.duplicates, second.rejected) == (
         2,
@@ -80,7 +81,7 @@ def test_reimporting_the_same_file_adds_nothing_and_counts_duplicates(db, tmp_pa
 
 
 def test_identical_row_twice_in_one_file_is_stored_once(db, tmp_path):
-    run = import_csv_file(db, write_csv(tmp_path, [ROWS[0], ROWS[0]]))
+    run = import_file(db, write_csv(tmp_path, [ROWS[0], ROWS[0]]))
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 1, 0)
     assert db.scalar(select(func.count()).select_from(ScrewResult)) == 1
@@ -90,10 +91,10 @@ def test_identical_row_twice_in_one_file_is_stored_once(db, tmp_path):
 
 
 def test_conflicting_duplicate_is_rejected_and_original_kept(db, tmp_path):
-    import_csv_file(db, write_csv(tmp_path, ROWS))
+    import_file(db, write_csv(tmp_path, ROWS))
     changed = ROWS[0].replace(";12,05;", ";13,00;")  # same key, different torque
 
-    second = import_csv_file(db, write_csv(tmp_path, [changed, ROWS[1]], name="wave.csv"))
+    second = import_file(db, write_csv(tmp_path, [changed, ROWS[1]], name="wave.csv"))
 
     assert (second.rows_read, second.rows_inserted, second.duplicates, second.rejected) == (
         2,
@@ -115,13 +116,14 @@ def test_conflicting_duplicate_is_rejected_and_original_kept(db, tmp_path):
 def test_conflicting_row_in_same_file_is_rejected_and_first_wins(db, tmp_path):
     changed = ROWS[0].replace(";12,05;", ";13,00;")
 
-    run = import_csv_file(db, write_csv(tmp_path, [ROWS[0], changed]))
+    run = import_file(db, write_csv(tmp_path, [ROWS[0], changed]))
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
     assert db.scalars(select(ScrewResult)).one().torque_actual_nm == 12.05
 
 
-# Validation (decision 3): checks whether a row is technically readable, not whether the screw was OK.
+# Validation (decision 3): checks whether a row is technically readable,
+# not whether the screw was OK.
 # A wrong header rejects the whole file; a bad row rejects only that row.
 
 
@@ -132,7 +134,7 @@ def test_file_with_changed_header_is_rejected_completely(db, tmp_path):
         "\r\n".join([bad_header, *ROWS]) + "\r\n", encoding="utf-8-sig", newline=""
     )
 
-    run = import_csv_file(db, path)
+    run = import_file(db, path)
 
     assert run.error == "invalid_header"
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (0, 0, 0, 0)
@@ -143,7 +145,7 @@ def test_empty_file_is_rejected_as_invalid_header(db, tmp_path):
     path = tmp_path / "empty.csv"
     path.write_text("", encoding="utf-8")
 
-    assert import_csv_file(db, path).error == "invalid_header"
+    assert import_file(db, path).error == "invalid_header"
 
 
 @pytest.mark.parametrize(
@@ -157,7 +159,7 @@ def test_empty_file_is_rejected_as_invalid_header(db, tmp_path):
     ],
 )
 def test_invalid_row_is_rejected_with_reason(db, tmp_path, row, reason):
-    run = import_csv_file(db, write_csv(tmp_path, [row, ROWS[1]]))
+    run = import_file(db, write_csv(tmp_path, [row, ROWS[1]]))
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
     rejected = db.scalars(select(ImportRejectedRow)).one()
@@ -180,7 +182,7 @@ OTHER_POINT = ROWS[0].replace("A-FS-8;8;", "A-FS-9;9;")
     ],
 )
 def test_product_with_different_context_in_same_file_is_rejected(db, tmp_path, old, new):
-    run = import_csv_file(db, write_csv(tmp_path, [ROWS[0], OTHER_POINT.replace(old, new)]))
+    run = import_file(db, write_csv(tmp_path, [ROWS[0], OTHER_POINT.replace(old, new)]))
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
     rejected = db.scalars(select(ImportRejectedRow)).one()
@@ -188,10 +190,10 @@ def test_product_with_different_context_in_same_file_is_rejected(db, tmp_path, o
 
 
 def test_product_already_stored_with_other_variant_is_rejected(db, tmp_path):
-    import_csv_file(db, write_csv(tmp_path, ROWS))
+    import_file(db, write_csv(tmp_path, ROWS))
     other = OTHER_POINT.replace("FS-TEST-01", "FS-TEST-02")
 
-    run = import_csv_file(db, write_csv(tmp_path, [other], name="wave.csv"))
+    run = import_file(db, write_csv(tmp_path, [other], name="wave.csv"))
 
     assert (run.rows_inserted, run.rejected) == (0, 1)
     assert db.scalars(select(ImportRejectedRow)).one().reason == "product_mismatch"
@@ -201,6 +203,49 @@ def test_product_on_another_carrier_is_accepted(db, tmp_path):
     # Organisers, 27.11.: a carrier can take any product; a product is not always on one carrier.
     other_carrier = OTHER_POINT.replace(";201;", ";202;")
 
-    run = import_csv_file(db, write_csv(tmp_path, [ROWS[0], other_carrier]))
+    run = import_file(db, write_csv(tmp_path, [ROWS[0], other_carrier]))
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 2, 0, 0)
+
+
+# Excel files: wave 1 arrived as .xlsx (07_Datenbeschreibung.md says CSV). Excel stores codes
+# and measurements as numbers: status 0 instead of "00", station_plc 50 instead of "050".
+
+# The ROWS screw case as Excel stores it (observed in wave 1).
+XLSX_ROWS = [
+    ["2026-08-03T10:00:00", "test_batch", "PRODUCT-T001", "FS-TEST-01", 201, "A-FS-8", 8, 1,
+     50, 50, "Test joint", 10, "I", 1, 10.2, 13.8, 12.05, 0, 10, 200, 47.5, 0],
+    ["2026-08-03T10:00:00", "test_batch", "PRODUCT-T001", "FS-TEST-01", 201, "A-FS-8", 8, 2,
+     50, 50, "Test joint", 0, "I", 1, 10.2, 13.8, 12.05, 0, 10, 200, 47.5, 0],
+]  # fmt: skip
+
+
+def write_xlsx(folder, rows, name="wave.xlsx"):
+    """Write an Excel file like wave 1: one sheet, a header row, values as Excel stores them."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(HEADER.split(";"))
+    for row in rows:
+        sheet.append(row)
+    path = folder / name
+    workbook.save(path)
+    return path
+
+
+def test_xlsx_codes_get_their_leading_zeros_back(db, tmp_path):
+    run = import_file(db, write_xlsx(tmp_path, XLSX_ROWS))
+
+    assert (run.rows_read, run.rows_inserted, run.rejected) == (2, 2, 0)
+    final = db.scalars(select(ScrewResult).where(ScrewResult.status == "00")).one()
+    assert (final.station_plc, final.torque_status, final.angle_status) == ("050", "00", "00")
+    assert final.fixture_carrier == "201"
+    assert final.torque_min_nm == 10.2
+
+
+def test_xlsx_rows_equal_to_csv_rows_count_as_duplicates(db, tmp_path):
+    # The same screw case first as CSV, then as Excel: identical after reading, nothing new.
+    import_file(db, write_csv(tmp_path, ROWS))
+
+    run = import_file(db, write_xlsx(tmp_path, XLSX_ROWS))
+
+    assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 0, 2, 0)

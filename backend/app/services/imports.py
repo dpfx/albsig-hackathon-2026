@@ -1,7 +1,12 @@
-"""Import of screw-process CSV files into the database.
+"""Import of screw-process files (CSV or Excel) into the database.
 
-File format from 07_Datenbeschreibung.md: semicolon, decimal comma, UTF-8 with BOM,
-ISO-8601 timestamps. The csv module reads row by row, so every row keeps its line number.
+CSV format from 07_Datenbeschreibung.md: semicolon, decimal comma, UTF-8 with BOM, ISO-8601
+timestamps. The csv module reads row by row, so every row keeps its line number.
+
+Excel (.xlsx): wave 1 arrived as an Excel file with the same 22 columns, but Excel stores codes
+and measurements as numbers (status 0 instead of "00", station_plc 50 instead of "050"). Each
+cell is turned back into the text the CSV would contain (xlsx_text); from there both formats
+share the same validation, duplicate rule and counters.
 
 Validation (team decision 3) checks whether data is technically readable, not whether a screw
 was OK. A header that differs from CSV_COLUMNS rejects the whole file ("invalid_header"). A bad
@@ -20,10 +25,12 @@ The same applies within one file: the first row with a key wins.
 """
 
 import csv
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from openpyxl import load_workbook
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
@@ -69,6 +76,13 @@ FLOAT_COLUMNS = {
 # Status 10 = first attempt, 00 = final result (07_Datenbeschreibung.md).
 VALID_STATUSES = {"10", "00"}
 
+# File types the import reads (wave 1 arrived as .xlsx).
+IMPORT_SUFFIXES = {".csv", ".xlsx"}
+
+# Excel stores these codes as numbers (wave 1: status 0, station_plc 50). Digits as in the
+# delivered CSV (observed in August): status codes have 2, station_plc has 3.
+ZERO_PADDED = {"status": 2, "torque_status": 2, "angle_status": 2, "station_plc": 3}
+
 # Constant per product: observed for every product in August, team rule (decision 3).
 # Not the carrier: organisers, 27.11., a carrier can take any product, so a product
 # is not always on the same carrier.
@@ -86,8 +100,8 @@ class ImportRejected(Exception):
 
 
 @dataclass
-class CsvRow:
-    """One row read from a CSV file: either converted values or the reason it was rejected."""
+class ImportRow:
+    """One row read from a CSV or Excel file: converted values or the reason it was rejected."""
 
     line: int  # line number in the file (line 1 is the header)
     raw: str  # the row as delivered (its values joined with ";")
@@ -95,8 +109,8 @@ class CsvRow:
     error: str | None = None  # reason code if the row cannot be imported
 
 
-def import_csv_file(db: Session, path: Path) -> ImportRun:
-    """Import one CSV file in one transaction and record the run with its counters."""
+def import_file(db: Session, path: Path) -> ImportRun:
+    """Import one CSV or Excel file in one transaction and record the run with its counters."""
     run = ImportRun(file_name=path.name)
     db.add(run)
     db.flush()  # INSERT now so run.id exists for the rows below (still inside the transaction)
@@ -144,22 +158,57 @@ def import_csv_file(db: Session, path: Path) -> ImportRun:
     return run
 
 
-def read_rows(path: Path) -> list[CsvRow]:
-    """Read all rows of a CSV file. Raises ImportRejected("invalid_header") for a wrong header."""
+def read_rows(path: Path) -> list[ImportRow]:
+    """Read all rows of a CSV or Excel file. Raises ImportRejected("invalid_header")."""
+    lines = xlsx_lines(path) if path.suffix == ".xlsx" else csv_lines(path)
+    first = next(lines, None)  # None for an empty file
+    if first is None or first[1] != CSV_COLUMNS:
+        raise ImportRejected("invalid_header")
     rows = []
+    for line, values in lines:
+        row = ImportRow(line=line, raw=";".join(values))
+        try:
+            row.values = parse_row(values)
+        except ImportRejected as problem:
+            row.error = problem.reason
+        rows.append(row)
+    return rows
+
+
+def csv_lines(path: Path) -> Iterator[tuple[int, list[str]]]:
+    """(line number, values) for every line of a CSV file, the header included."""
     with path.open(encoding="utf-8-sig", newline="") as file:  # utf-8-sig strips the BOM
         reader = csv.reader(file, delimiter=";")
-        header = next(reader, None)  # None for an empty file
-        if header != CSV_COLUMNS:
-            raise ImportRejected("invalid_header")
         for values in reader:
-            row = CsvRow(line=reader.line_num, raw=";".join(values))  # real line number
-            try:
-                row.values = parse_row(values)
-            except ImportRejected as problem:
-                row.error = problem.reason
-            rows.append(row)
-    return rows
+            yield reader.line_num, values  # real line number in the file
+
+
+def xlsx_lines(path: Path) -> Iterator[tuple[int, list[str]]]:
+    """(row number, values) for every row of the first sheet, as the CSV would write them."""
+    workbook = load_workbook(path, read_only=True)
+    try:
+        rows = workbook.worksheets[0].iter_rows(values_only=True)
+        header = [xlsx_text("", cell) for cell in next(rows, ())]
+        yield 1, header
+        for number, cells in enumerate(rows, start=2):
+            yield number, [xlsx_text(column, cell) for column, cell in zip(header, cells)]
+    finally:
+        workbook.close()
+
+
+def xlsx_text(column: str, value: object) -> str:
+    """One Excel cell as the CSV would write it (Excel stores codes and measurements as numbers)."""
+    if value is None:
+        return ""  # an empty cell, rejected as missing_value like an empty CSV field
+    if isinstance(value, str):
+        return value
+    if column in ZERO_PADDED and float(value).is_integer():
+        return f"{int(value):0{ZERO_PADDED[column]}d}"  # 0 → "00", 50 → "050"
+    if column in FLOAT_COLUMNS:
+        return repr(float(value)).replace(".", ",")  # 10.2 → "10,2" (decimal comma)
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))  # 214.0 → "214"
+    return str(value)
 
 
 def parse_row(values: list[str]) -> dict:
@@ -191,7 +240,7 @@ def product_context(values: dict) -> tuple:
     return tuple(values[column] for column in PRODUCT_COLUMNS)
 
 
-def rejection(run: ImportRun, row: CsvRow, reason: str) -> ImportRejectedRow:
+def rejection(run: ImportRun, row: ImportRow, reason: str) -> ImportRejectedRow:
     """A rejected row with its line number, raw text and reason code."""
     return ImportRejectedRow(
         import_run_id=run.id, source_line=row.line, reason=reason, raw_line=row.raw
