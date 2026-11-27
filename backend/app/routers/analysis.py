@@ -104,7 +104,7 @@ def get_kpi(
         return KpiSummary(current=kpi_values(current), reference=kpi_values(reference))
 
     params = _params(filters, reference_from=reference_from, reference_to=reference_to)
-    return cached("/api/kpi", params, compute)
+    return cached(db, "/api/kpi", params, compute)
 
 
 @router.get("/kpi/timeseries", response_model=list[KpiPoint])
@@ -123,7 +123,7 @@ def get_kpi_timeseries(db: DbSession, filters: AnalysisFilters, granularity: Gra
             for start, kpis in kpis_by_period(load_cases(db, filters), granularity)
         ]
 
-    return cached("/api/kpi/timeseries", _params(filters, granularity=granularity), compute)
+    return cached(db, "/api/kpi/timeseries", _params(filters, granularity=granularity), compute)
 
 
 @router.get("/kpi/groups", response_model=GroupComparisonOut)
@@ -134,7 +134,7 @@ def get_group_comparison(db: DbSession, filters: AnalysisFilters, by: GroupBy, m
     sufficient. `station` is one reading of "Prozessgruppe" (TASK.md question 3 is open).
     """
     params = _params(filters, by=by, metric=metric)
-    return cached("/api/kpi/groups", params, lambda: group_rates(load_cases(db, filters), by, metric))
+    return cached(db, "/api/kpi/groups", params, lambda: group_rates(load_cases(db, filters), by, metric))
 
 
 @router.get("/process/timeseries", response_model=ProcessTimeseries)
@@ -187,7 +187,7 @@ def get_process_timeseries(
     params = _params(
         filters, metric=metric, granularity=granularity, reference_from=reference_from, reference_to=reference_to
     )
-    return cached("/api/process/timeseries", params, compute)
+    return cached(db, "/api/process/timeseries", params, compute)
 
 
 @router.get("/findings", response_model=list[FindingOut])
@@ -218,7 +218,7 @@ def get_findings(
         ]
 
     params = _params(filters, reference_from=reference_from, reference_to=reference_to)
-    return cached("/api/findings", params, compute)
+    return cached(db, "/api/findings", params, compute)
 
 
 @router.get("/filters", response_model=FilterOptions)
@@ -226,7 +226,7 @@ def get_filters(db: DbSession):
     """Values for the frontend filters: screw points (with station and description), stations,
     variants and carriers with their number of screw cases, the data period, the reference period
     and the imported deliveries."""
-    return cached("/api/filters", {}, lambda: filter_options(db))
+    return cached(db, "/api/filters", {}, lambda: filter_options(db))
 
 
 def warm_cache(db) -> None:

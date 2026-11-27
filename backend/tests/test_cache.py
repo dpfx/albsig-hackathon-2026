@@ -53,16 +53,38 @@ def redis(monkeypatch):
     return fake
 
 
+def path_of(key: str) -> str:
+    """"analysis:<data version>|/api/kpi?..." -> "/api/kpi"."""
+    return key.split("|", 1)[1].split("?")[0]
+
+
+def record_import(db, rows=2):
+    """A new data version: an import run that added rows (services/imports.py data_version)."""
+    db.add(ImportRun(file_name="wave.xlsx", rows_inserted=rows))
+    db.commit()
+
+
 def test_a_second_request_is_served_from_the_cache(client, db, redis):
     add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8))
     first = client.get("/api/kpi").json()
+    # Rows written behind the import's back: same data version, so the cached result stays.
     add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), attempt_count=2)
 
     second = client.get("/api/kpi").json()
 
-    # Stale on purpose: new rows only arrive through an import, which clears the cache.
     assert second == first
     assert second["current"]["n"] == 1
+
+
+def test_new_data_version_gives_fresh_results_even_without_clearing(client, db, redis):
+    # Key = data version + path + filters: after an import with new rows the old entry is never
+    # read again, even if the cache was not cleared (e.g. the listener failed).
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8))
+    client.get("/api/kpi")
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), attempt_count=2)
+    record_import(db)
+
+    assert client.get("/api/kpi").json()["current"]["n"] == 2
 
 
 def test_different_filters_are_cached_separately(client, db, redis):
@@ -95,8 +117,8 @@ def test_import_event_clears_the_cache_and_precomputes_the_default_views(client,
     events.import_finished(db, ImportRun(id=1, file_name="wave.xlsx", rows_inserted=2))
 
     assert not stale & set(redis.data)  # old entries are gone
-    cached_paths = {key.split("?")[0] for key in redis.data}
-    assert {"analysis:/api/kpi", "analysis:/api/kpi/timeseries", "analysis:/api/kpi/groups", "analysis:/api/findings"} <= cached_paths
+    cached_paths = {path_of(key) for key in redis.data}
+    assert {"/api/filters", "/api/kpi", "/api/kpi/timeseries", "/api/kpi/groups", "/api/findings"} <= cached_paths
     # The pre-computed default view is what the API returns.
     assert client.get("/api/kpi").json()["current"]["n"] == 1
 
