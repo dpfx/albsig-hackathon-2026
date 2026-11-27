@@ -205,6 +205,16 @@ Grenzwerte:
 12. Sind `*_min` / `*_max` Toleranz oder Grenzwert? Einen Sollwert gibt es in den Daten nicht (03 nennt „Sollwert, Toleranz und Grenzwert“).
 13. Sind Alarmschwellen und Schweregrade eine Teamentscheidung? Sie sind nirgends vorgegeben.
 
+    **Team-Annahme (Rollen B+C, 27.11., vorläufig):** `min_n=30` (Mindestfallzahl für Referenz
+    und aktuellen Zeitraum), `min_effect_pct=10%` (ab wann eine Abweichung überhaupt gemeldet
+    wird), `critical_effect_pct=25%` (ab wann „critical" statt „warning"). Umgesetzt in
+    `backend/app/services/change_detection.py` (`detect_change`) als Parameter mit diesen
+    Defaults, nicht hartkodiert — leicht austauschbar, sobald eine verbindliche Schwelle feststeht
+    (Risiko „NOK-Definition offen: Berechnung an einer Stelle halten" gilt hier genauso).
+    Getestet u. a. mit dem Alarmbeispiel aus dem Lernleitfaden (A17: Referenz 45°/n=2.000,
+    aktuell 60°/n=200 → +33,3 % → critical) und dem Fallzahl-Beispiel WT-04 (n=10 → kein Alarm,
+    egal wie groß der Effekt).
+
 Produktkontext (nachgetragen beim Import, 27.11.):
 
 14. Kann ein Produkt mehrere Werkstückträger, Varianten oder Zeitstempel haben? **Beobachtung:** Im August hat jedes Produkt genau einen Wert je Spalte. Der Import weist abweichende Zeilen deshalb derzeit als `product_mismatch` ab. Lockern geht ohne Schemaänderung: `PRODUCT_COLUMNS` anpassen und die Datei erneut importieren.
