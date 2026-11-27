@@ -53,10 +53,11 @@ class ApiError(BaseModel):
 
 
 class ImportRequest(BaseModel):
-    """Start an import of a CSV file that has been placed in the data folder (host: data/)."""
+    """Start an import of a CSV or Excel file placed in the data folder (host: data/)."""
 
     file_name: str = Field(
-        min_length=1, description="Plain file name in the data folder, e.g. 'august.csv'."
+        min_length=1,
+        description="Plain file name in the data folder, e.g. 'august.csv' or 'wave_1.xlsx'.",
     )
 
 
@@ -76,7 +77,7 @@ class ImportRunOut(OrmModel):
 
 
 class DataFileOut(BaseModel):
-    """A CSV file in the data folder."""
+    """An importable file (.csv or .xlsx) in the data folder."""
 
     file_name: str
     size_bytes: int
@@ -86,12 +87,16 @@ class DataFileOut(BaseModel):
 class RejectedRowOut(OrmModel):
     """A row of an import that was not stored."""
 
-    source_line: int = Field(description="Line number in the file (line 1 is the header).")
+    source_line: int = Field(
+        description="Line number in the file or row number in the sheet (1 is the header)."
+    )
     reason: str = Field(
         description="field_count, missing_value, invalid_timestamp, invalid_number, "
         "invalid_status, product_mismatch or duplicate_conflict."
     )
-    raw_line: str = Field(description="The row as delivered.")
+    raw_line: str = Field(
+        description="The row as delivered; Excel cells written as the CSV would (';'-separated)."
+    )
 
 
 # --- Analysis -------------------------------------------------------------------------------

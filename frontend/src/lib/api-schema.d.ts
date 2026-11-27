@@ -97,7 +97,8 @@ export interface paths {
 		};
 		/**
 		 * List Data Files
-		 * @description CSV files in the data folder, sorted by name, and whether each was imported successfully.
+		 * @description Importable files (.csv, .xlsx) in the data folder, sorted by name, and whether each was
+		 *     imported successfully.
 		 */
 		get: operations['list_data_files_api_imports_files_get'];
 		put?: never;
@@ -123,10 +124,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Start Import
-		 * @description Import one CSV file from the data folder and return the run with its counters.
+		 * @description Import one CSV or Excel file from the data folder and return the run with its counters.
 		 *
-		 *     Only plain file names of .csv files in the data folder are accepted. A file with a wrong
-		 *     header still creates a run (201) with `error` set and no rows stored.
+		 *     Only plain file names of .csv or .xlsx files in the data folder are accepted. A file with a
+		 *     wrong header still creates a run (201) with `error` set and no rows stored.
 		 */
 		post: operations['start_import_api_imports_post'];
 		delete?: never;
@@ -531,7 +532,7 @@ export interface components {
 		};
 		/**
 		 * DataFileOut
-		 * @description A CSV file in the data folder.
+		 * @description An importable file (.csv or .xlsx) in the data folder.
 		 */
 		DataFileOut: {
 			/** File Name */
@@ -687,12 +688,12 @@ export interface components {
 		};
 		/**
 		 * ImportRequest
-		 * @description Start an import of a CSV file that has been placed in the data folder (host: data/).
+		 * @description Start an import of a CSV or Excel file placed in the data folder (host: data/).
 		 */
 		ImportRequest: {
 			/**
 			 * File Name
-			 * @description Plain file name in the data folder, e.g. 'august.csv'.
+			 * @description Plain file name in the data folder, e.g. 'august.csv' or 'wave_1.xlsx'.
 			 */
 			file_name: string;
 		};
@@ -870,7 +871,7 @@ export interface components {
 		RejectedRowOut: {
 			/**
 			 * Source Line
-			 * @description Line number in the file (line 1 is the header).
+			 * @description Line number in the file or row number in the sheet (1 is the header).
 			 */
 			source_line: number;
 			/**
@@ -880,7 +881,7 @@ export interface components {
 			reason: string;
 			/**
 			 * Raw Line
-			 * @description The row as delivered.
+			 * @description The row as delivered; Excel cells written as the CSV would (';'-separated).
 			 */
 			raw_line: string;
 		};
