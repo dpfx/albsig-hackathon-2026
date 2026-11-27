@@ -11,7 +11,7 @@ import pytest
 
 from app import events
 from app.models import ImportRun
-from app.services.alarms import evaluate_after_import
+from app.listeners import after_import as evaluate_after_import
 from tests.test_api_alarms import add_reference, add_wave
 
 EMAIL_CHANNEL = {

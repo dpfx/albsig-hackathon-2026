@@ -1,7 +1,8 @@
 """Analysis endpoints: KPIs, time series, group comparison, findings.
 
-Thin HTTP layer: read filters, call app/services, return schemas. Everything is computed on each
-request from screw_results, nothing is stored.
+Thin HTTP layer: read filters, call app/services, return schemas. Results are computed from
+screw_results and cached in Redis per filter combination until the next import
+(app/services/cache.py); without Redis they are computed on each request.
 """
 
 from datetime import date
@@ -12,6 +13,7 @@ from fastapi import APIRouter, Depends
 from app.db import DbSession
 from app.schemas import (
     Band,
+    FilterOptions,
     FindingOut,
     GroupComparisonOut,
     KpiPoint,
@@ -31,6 +33,7 @@ from app.services.analysis import (
     GroupBy,
     Metric,
     RateMetric,
+    filter_options,
     find_changes,
     group_rates,
     kpis_by_period,
@@ -43,6 +46,7 @@ from app.services.analysis import (
     split_by_program,
     summarize_programs,
 )
+from app.services.cache import cached
 from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
 
 router = APIRouter(tags=["analysis"])
@@ -76,6 +80,11 @@ def kpi_values(cases: list[Case]) -> KpiValues:
     )
 
 
+def _params(filters: Filters, **extra) -> dict:
+    """All parameters of a request, for the cache key."""
+    return {**vars(filters), **extra}
+
+
 @router.get("/kpi", response_model=KpiSummary)
 def get_kpi(
     db: DbSession,
@@ -88,24 +97,33 @@ def get_kpi(
     The reference is the August delivery with the same screw point/variant/carrier filters;
     `reference_from`/`reference_to` narrow it, e.g. to leave out the ramp-up (TASK.md question 9).
     """
-    current = load_cases(db, filters)
-    reference = load_cases(db, reference_filters(filters, reference_from, reference_to), batch=REFERENCE_BATCH)
-    return KpiSummary(current=kpi_values(current), reference=kpi_values(reference))
+
+    def compute():
+        current = load_cases(db, filters)
+        reference = load_cases(db, reference_filters(filters, reference_from, reference_to), batch=REFERENCE_BATCH)
+        return KpiSummary(current=kpi_values(current), reference=kpi_values(reference))
+
+    params = _params(filters, reference_from=reference_from, reference_to=reference_to)
+    return cached(db, "/api/kpi", params, compute)
 
 
 @router.get("/kpi/timeseries", response_model=list[KpiPoint])
 def get_kpi_timeseries(db: DbSession, filters: AnalysisFilters, granularity: Granularity = "day"):
     """FTTQ, Nacharbeitsquote and finale NOK-Rate per calendar day or ISO week, with n."""
-    return [
-        KpiPoint(
-            period_start=start,
-            n=kpis.n,
-            fttq=kpis.fttq,
-            rework_rate=kpis.rework_rate,
-            final_nok_rate=kpis.final_nok_rate,
-        )
-        for start, kpis in kpis_by_period(load_cases(db, filters), granularity)
-    ]
+
+    def compute():
+        return [
+            KpiPoint(
+                period_start=start,
+                n=kpis.n,
+                fttq=kpis.fttq,
+                rework_rate=kpis.rework_rate,
+                final_nok_rate=kpis.final_nok_rate,
+            )
+            for start, kpis in kpis_by_period(load_cases(db, filters), granularity)
+        ]
+
+    return cached(db, "/api/kpi/timeseries", _params(filters, granularity=granularity), compute)
 
 
 @router.get("/kpi/groups", response_model=GroupComparisonOut)
@@ -115,7 +133,8 @@ def get_group_comparison(db: DbSession, filters: AnalysisFilters, by: GroupBy, m
     The overall rate is weighted (all events / all cases). Groups with n < 30 are marked as not
     sufficient. `station` is one reading of "Prozessgruppe" (TASK.md question 3 is open).
     """
-    return group_rates(load_cases(db, filters), by, metric)
+    params = _params(filters, by=by, metric=metric)
+    return cached(db, "/api/kpi/groups", params, lambda: group_rates(load_cases(db, filters), by, metric))
 
 
 @router.get("/process/timeseries", response_model=ProcessTimeseries)
@@ -135,33 +154,40 @@ def get_process_timeseries(
     with other limits are listed in `other_programs` instead (Lernleitfaden 05: same program).
     """
     filters.screw_point_id = screw_point_id
-    reference_measurements = load_measurements_by_point(
-        db, reference_filters(filters, reference_from, reference_to), metric, batch=REFERENCE_BATCH
-    ).get(screw_point_id, [])
-    measurements = load_measurements_by_point(db, filters, metric).get(screw_point_id, [])
-    program = reference_program(reference_measurements) or reference_program(measurements)
-    reference_values, _ = split_by_program(reference_measurements, program)
-    same, other = split_by_program(measurements, program)
-    reference = descriptive_stats([v for _, v in reference_values])
-    band = (
-        Band(lower=reference.mean - 2 * reference.stddev, upper=reference.mean + 2 * reference.stddev)
-        if reference.stddev is not None
-        else None
+
+    def compute():
+        reference_measurements = load_measurements_by_point(
+            db, reference_filters(filters, reference_from, reference_to), metric, batch=REFERENCE_BATCH
+        ).get(screw_point_id, [])
+        measurements = load_measurements_by_point(db, filters, metric).get(screw_point_id, [])
+        program = reference_program(reference_measurements) or reference_program(measurements)
+        reference_values, _ = split_by_program(reference_measurements, program)
+        same, other = split_by_program(measurements, program)
+        reference = descriptive_stats([v for _, v in reference_values])
+        band = (
+            Band(lower=reference.mean - 2 * reference.stddev, upper=reference.mean + 2 * reference.stddev)
+            if reference.stddev is not None
+            else None
+        )
+        limits = None
+        if program:
+            low, high = program[:2] if metric == "torque" else program[2:]
+            limits = Limits(min=low, max=high)
+        return ProcessTimeseries(
+            screw_point_id=screw_point_id,
+            metric=metric,
+            unit=UNITS[metric],
+            limits=limits,
+            reference=StatsOut(**vars(reference)),
+            band=band,
+            points=[ProcessPoint(period_start=b.period_start, **vars(b.stats)) for b in bucket_stats(same, granularity)],
+            other_programs=summarize_programs(other),
+        )
+
+    params = _params(
+        filters, metric=metric, granularity=granularity, reference_from=reference_from, reference_to=reference_to
     )
-    limits = None
-    if program:
-        low, high = program[:2] if metric == "torque" else program[2:]
-        limits = Limits(min=low, max=high)
-    return ProcessTimeseries(
-        screw_point_id=screw_point_id,
-        metric=metric,
-        unit=UNITS[metric],
-        limits=limits,
-        reference=StatsOut(**vars(reference)),
-        band=band,
-        points=[ProcessPoint(period_start=b.period_start, **vars(b.stats)) for b in bucket_stats(same, granularity)],
-        other_programs=summarize_programs(other),
-    )
+    return cached(db, "/api/process/timeseries", params, compute)
 
 
 @router.get("/findings", response_model=list[FindingOut])
@@ -177,14 +203,37 @@ def get_findings(
     Thresholds are team assumptions (TASK.md question 13). A finding is an observation, not a
     confirmed cause.
     """
-    return [
-        FindingOut(
-            kind=finding.kind,
-            group=finding.group,
-            metric=finding.metric,
-            severity=finding.severity,
-            params=finding.params,
-            onset=OnsetOut(**vars(onset)) if onset else None,
-        )
-        for finding, onset in find_changes(db, filters, reference_filters(filters, reference_from, reference_to))
-    ]
+
+    def compute():
+        return [
+            FindingOut(
+                kind=finding.kind,
+                group=finding.group,
+                metric=finding.metric,
+                severity=finding.severity,
+                params=finding.params,
+                onset=OnsetOut(**vars(onset)) if onset else None,
+            )
+            for finding, onset in find_changes(db, filters, reference_filters(filters, reference_from, reference_to))
+        ]
+
+    params = _params(filters, reference_from=reference_from, reference_to=reference_to)
+    return cached(db, "/api/findings", params, compute)
+
+
+@router.get("/filters", response_model=FilterOptions)
+def get_filters(db: DbSession):
+    """Values for the frontend filters: screw points (with station and description), stations,
+    variants and carriers with their number of screw cases, the data period, the reference period
+    and the imported deliveries."""
+    return cached(db, "/api/filters", {}, lambda: filter_options(db))
+
+
+def warm_cache(db) -> None:
+    """Pre-compute the default views after an import, so the first requests are fast."""
+    get_filters(db)
+    get_kpi(db, Filters())
+    get_kpi_timeseries(db, Filters(), "day")
+    for metric in ("rework", "final_nok"):
+        get_group_comparison(db, Filters(), "screw_point_id", metric)
+    get_findings(db, Filters())

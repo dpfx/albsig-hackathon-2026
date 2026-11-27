@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import events
+from app.services import cache
 from app.db import Base, get_db
 from app.main import app
 
@@ -40,6 +41,13 @@ def no_event_listeners(monkeypatch: pytest.MonkeyPatch) -> None:
     so tests don't trigger each other's work. A test that needs a listener registers its own;
     monkeypatch restores the real list afterwards."""
     monkeypatch.setattr(events, "_import_finished", [])
+
+
+@pytest.fixture(autouse=True)
+def no_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests run without Redis, so cached results never leak between tests. A test that checks
+    the cache puts in its own fake client."""
+    monkeypatch.setattr(cache, "get_client", lambda: None)
 
 
 @pytest.fixture

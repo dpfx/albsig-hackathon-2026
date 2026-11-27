@@ -19,8 +19,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.events import on_import_finished
-from app.models import Alarm, ImportRun, ScrewResult
+from app.models import Alarm, ScrewResult
 from app.services.analysis import REFERENCE_BATCH, Filters, find_changes, natural_key
 from app.services.change_detection import ChangeFinding, Onset
 from app.services.notifications import notify_new_alarms
@@ -163,16 +162,6 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
         notifications_sent=sent,
         notification_errors=errors,
     )
-
-
-@on_import_finished
-def evaluate_after_import(db: Session, run: ImportRun) -> None:
-    """Listener (app/events.py): evaluate the alarms after every import that added rows.
-
-    A rejected file (run.error) or a file with only duplicates adds nothing new to evaluate.
-    """
-    if run.error is None and run.rows_inserted > 0:
-        evaluate_alarms(db, Filters())
 
 
 INFLUENCE_FIELDS = ("station_plc", "description", "product_variant", "fixture_carrier")

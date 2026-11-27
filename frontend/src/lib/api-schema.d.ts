@@ -270,6 +270,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/filters': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Filters
+		 * @description Values for the frontend filters: screw points (with station and description), stations,
+		 *     variants and carriers with their number of screw cases, the data period, the reference period
+		 *     and the imported deliveries.
+		 */
+		get: operations['get_filters_api_filters_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/alarms/evaluate': {
 		parameters: {
 			query?: never;
@@ -628,6 +650,29 @@ export interface components {
 			/** Upper */
 			upper: number;
 		};
+		/** BatchOption */
+		BatchOption: {
+			/**
+			 * Ingestion Batch
+			 * @description One delivery: August (reference) or a data wave.
+			 */
+			ingestion_batch: string;
+			/**
+			 * N
+			 * @description Screw cases.
+			 */
+			n: number;
+			/**
+			 * Period From
+			 * Format: date-time
+			 */
+			period_from: string;
+			/**
+			 * Period To
+			 * Format: date-time
+			 */
+			period_to: string;
+		};
 		/**
 		 * ChannelCreate
 		 * @description A notification channel. Only type "email" so far; Slack/Teams would add their own type
@@ -806,6 +851,29 @@ export interface components {
 			mean: number | null;
 			/** Median */
 			median: number | null;
+		};
+		/**
+		 * FilterOptions
+		 * @description Values the frontend can offer in its filters; screw points and stations in natural order.
+		 */
+		FilterOptions: {
+			/** Screw Points */
+			screw_points: components['schemas']['ScrewPointOption'][];
+			/** Stations */
+			stations: string[];
+			/** Product Variants */
+			product_variants: components['schemas']['ValueOption'][];
+			/** Fixture Carriers */
+			fixture_carriers: components['schemas']['ValueOption'][];
+			/** @description All data; null without data. */
+			period: components['schemas']['Period'] | null;
+			/** @description The reference batch (August). */
+			reference_period: components['schemas']['Period'] | null;
+			/**
+			 * Batches
+			 * @description Deliveries in chronological order.
+			 */
+			batches: components['schemas']['BatchOption'][];
 		};
 		/**
 		 * FindingOut
@@ -1061,6 +1129,19 @@ export interface components {
 			 */
 			period_to: string;
 		};
+		/** Period */
+		Period: {
+			/**
+			 * Period From
+			 * Format: date-time
+			 */
+			period_from: string;
+			/**
+			 * Period To
+			 * Format: date-time
+			 */
+			period_to: string;
+		};
 		/** ProcessPoint */
 		ProcessPoint: {
 			/** N */
@@ -1133,6 +1214,23 @@ export interface components {
 			 */
 			raw_line: string;
 		};
+		/** ScrewPointOption */
+		ScrewPointOption: {
+			/** Screw Point Id */
+			screw_point_id: string;
+			/** Station */
+			station: string;
+			/**
+			 * Description
+			 * @description Latest description (it can change, TASK.md B13).
+			 */
+			description: string;
+			/**
+			 * N
+			 * @description Screw cases.
+			 */
+			n: number;
+		};
 		/** StatsOut */
 		StatsOut: {
 			/** N */
@@ -1159,6 +1257,16 @@ export interface components {
 			input?: unknown;
 			/** Context */
 			ctx?: Record<string, never>;
+		};
+		/** ValueOption */
+		ValueOption: {
+			/** Value */
+			value: string;
+			/**
+			 * N
+			 * @description Screw cases.
+			 */
+			n: number;
 		};
 	};
 	responses: never;
@@ -1604,6 +1712,26 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_filters_api_filters_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FilterOptions'];
 				};
 			};
 		};

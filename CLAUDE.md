@@ -83,6 +83,8 @@ SvelteKit frontend ──HTTP/JSON──► FastAPI backend ──► PostgreSQL
 - **All business logic lives in the Python backend:** import, validation, KPIs, change detection,
   alarms. The frontend only displays results and passes filter parameters to the API.
 - All data goes through the database; never read CSV files in the frontend.
+- Redis is only a cache for analysis results (cleared on every import, rebuilt from PostgreSQL), never
+  a data store; without Redis the backend computes directly.
 - Every endpoint is documented in OpenAPI (automatic via `response_model` schemas and docstrings).
 
 ## Running things
