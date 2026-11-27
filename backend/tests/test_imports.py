@@ -162,3 +162,36 @@ def test_invalid_row_is_rejected_with_reason(db, tmp_path, row, reason):
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
     rejected = db.scalars(select(ImportRejectedRow)).one()
     assert (rejected.source_line, rejected.reason, rejected.raw_line) == (2, reason, row)
+
+
+# Product consistency (decision 3): a product keeps one variant, carrier and timestamp.
+# Observed for every product in August, not documented; the first known value wins.
+
+# Another screw point of the same product: a new key, so not a duplicate.
+OTHER_POINT = ROWS[0].replace("A-FS-8;8;", "A-FS-9;9;")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("FS-TEST-01", "FS-TEST-02"),  # variant
+        (";201;", ";202;"),  # carrier
+        ("2026-08-03T10:00:00", "2026-08-03T10:00:01"),  # timestamp
+    ],
+)
+def test_product_with_different_context_in_same_file_is_rejected(db, tmp_path, old, new):
+    run = import_csv_file(db, write_csv(tmp_path, [ROWS[0], OTHER_POINT.replace(old, new)]))
+
+    assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
+    rejected = db.scalars(select(ImportRejectedRow)).one()
+    assert (rejected.source_line, rejected.reason) == (3, "product_mismatch")
+
+
+def test_product_already_stored_with_other_variant_is_rejected(db, tmp_path):
+    import_csv_file(db, write_csv(tmp_path, ROWS))
+    other = OTHER_POINT.replace("FS-TEST-01", "FS-TEST-02")
+
+    run = import_csv_file(db, write_csv(tmp_path, [other], name="wave.csv"))
+
+    assert (run.rows_inserted, run.rejected) == (0, 1)
+    assert db.scalars(select(ImportRejectedRow)).one().reason == "product_mismatch"

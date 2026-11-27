@@ -6,7 +6,9 @@ ISO-8601 timestamps. The csv module reads row by row, so every row keeps its lin
 Validation (team decision 3) checks whether data is technically readable, not whether a screw
 was OK. A header that differs from CSV_COLUMNS rejects the whole file ("invalid_header"). A bad
 row is rejected on its own with a reason code: field_count, missing_value, invalid_timestamp,
-invalid_number, invalid_status. Unknown plc/torque/angle codes, placeholder values (0, 99.99,
+invalid_number, invalid_status, product_mismatch (a product keeps one variant, carrier and
+timestamp: observed for every product in August, a team rule; the first known value wins; to
+relax it, edit PRODUCT_COLUMNS and re-import the file). Unknown plc/torque/angle codes, placeholder values (0, 99.99,
 999.99) and values outside min-max are stored as delivered: they are quality information.
 
 Duplicate rule (team decision 2): a row is identified by product_id + screw_point_id + status.
@@ -66,6 +68,9 @@ FLOAT_COLUMNS = {
 # Status 10 = first attempt, 00 = final result (07_Datenbeschreibung.md).
 VALID_STATUSES = {"10", "00"}
 
+# Constant per product: observed for every product in August, team rule (decision 3).
+PRODUCT_COLUMNS = ("product_variant", "fixture_carrier", "production_timestamp")
+
 Key = tuple[str, str, str]  # (product_id, screw_point_id, status)
 
 
@@ -102,6 +107,7 @@ def import_csv_file(db: Session, path: Path) -> ImportRun:
 
     valid = [row for row in rows if row.values is not None]
     known = existing_rows(db, {row.values["product_id"] for row in valid})
+    products = {key[0]: product_context(values) for key, values in known.items()}
 
     new_rows = []
     rejected = []
@@ -112,6 +118,11 @@ def import_csv_file(db: Session, path: Path) -> ImportRun:
             continue
         key = (row.values["product_id"], row.values["screw_point_id"], row.values["status"])
         if key not in known:
+            product_id, context = row.values["product_id"], product_context(row.values)
+            if products.get(product_id, context) != context:  # known with another context
+                rejected.append(rejection(run, row, "product_mismatch"))
+                continue
+            products[product_id] = context  # the first known value wins
             known[key] = row.values  # later rows with this key are compared against this one
             new_rows.append({**row.values, "source_line": row.line, "import_run_id": run.id})
         elif known[key] == row.values:
@@ -170,6 +181,11 @@ def parse_row(values: list[str]) -> dict:
     if row["status"] not in VALID_STATUSES:
         raise ImportRejected("invalid_status")
     return row
+
+
+def product_context(values: dict) -> tuple:
+    """The values that must be the same in every row of a product (PRODUCT_COLUMNS)."""
+    return tuple(values[column] for column in PRODUCT_COLUMNS)
 
 
 def rejection(run: ImportRun, row: CsvRow, reason: str) -> ImportRejectedRow:
