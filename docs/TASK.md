@@ -53,7 +53,7 @@ PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf
 | M15 | Übrige Gestaltungsregeln der Design Guideline (Farben, Light Theme, kein Font-CDN zur Laufzeit, Lade-/Leer-/Fehlerzustände) | DG §2–§16 |
 | M16 | KI-Dokumentation, maximal eine Seite: Werkzeuge, wesentliche Prompts oder Nutzungskategorien, übernommene Vorschläge, menschliche Prüfung, veränderte oder verworfene Empfehlungen | K7; V21 |
 | M17 | **Management-Anforderung (T+5:00):** bei einem Alarm E-Mail verschicken; weitere Benachrichtigungskanäle (z. B. Slack, Teams) sollen später möglich sein. Vorerst nur E-Mail, so einfach wie möglich. Umgesetzt: Kanäle mit `type` + `config` (`/api/notification-channels`, Typ `email`), Versand nur bei neuen Alarmen, Auswertung automatisch nach jedem Import (Event von Rolle A), lokal Mailpit unter <http://localhost:8025> | mündlich, 27.11. (vom Team weitergegeben) |
-| M18 | **Management-Änderung (T+5:00):** „Die Produktion erhält inzwischen zu viele Einzelmeldungen. Ab sofort sind Alarmqualität, Priorisierung und verständliche Begründung wichtiger als die reine Anzahl erkannter Auffälligkeiten. Fachlich zusammengehörige Ereignisse sollen, soweit sinnvoll, gebündelt und nach Schweregrad priorisiert werden.“ Umgesetzt siehe Frage 13 (Bündeln je Station, Alarm erst ab 2 Tagen, Mail nur bei neu oder Eskalation, Mindest-Schweregrad je Kanal, Prioritätsreihenfolge, Mail mit Zusammenfassung zuerst) | MGMT |
+| M18 | **Management-Änderung (T+5:00):** „Die Produktion erhält inzwischen zu viele Einzelmeldungen. Ab sofort sind Alarmqualität, Priorisierung und verständliche Begründung wichtiger als die reine Anzahl erkannter Auffälligkeiten. Fachlich zusammengehörige Ereignisse sollen, soweit sinnvoll, gebündelt und nach Schweregrad priorisiert werden.“ Umgesetzt siehe Frage 13 (Bündeln je Station, kritisch sofort / Warnung erst ab 2 Tagen, Mail nur bei neu oder Eskalation, Mindest-Schweregrad je Kanal, Prioritätsreihenfolge, Mail mit Zusammenfassung zuerst) | MGMT |
 
 ### Soll (Empfehlungen)
 
@@ -317,9 +317,10 @@ Grenzwerte:
       (ein Ereignis), z. B. Nacharbeit an A-FS-21/22 und Winkel an A-FS-23 (M18, DG §12). Der
       Alarm enthält die Liste seiner Befunde (`findings`), wichtigste zuerst: Schweregrad, dann
       Anzahl Schraubstellen, dann Art (Nacharbeit vor Mittelwert vor Streuung). Die Überschrift
-      (`kind`, `metric`) ist der erste Befund. **Alarmqualität:** Ein Befund wird erst ab
-      **2 auffälligen Tagen in Folge** zum Alarm; ein einzelner Tag bleibt ein Befund in
-      `/api/findings`. **Priorisierung:** Die Alarmliste ist sortiert nach aktiv vor behoben,
+      (`kind`, `metric`) ist der erste Befund. **Alarmqualität:** Ein **kritischer** Befund wird
+      sofort am ersten auffälligen Tag zum Alarm (mit Mail); eine **Warnung** erst ab
+      **2 auffälligen Tagen in Folge**, bis dahin bleibt sie ein Befund in `/api/findings`
+      (Team-Entscheidung 27.11.: Wichtiges sofort, kleine Ausreißer ohne Lärm). **Priorisierung:** Die Alarmliste ist sortiert nach aktiv vor behoben,
       kritisch vor Warnung, mehr Schraubstellen, längere Dauer, neuer. **Meldungen:** Mail nur
       für neue Alarme und bei **Eskalation** Warnung → kritisch, nicht für unveränderte
       laufende Alarme; je Kanal `min_severity` („critical“ = nur kritische). Die Mail beginnt

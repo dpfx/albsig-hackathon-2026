@@ -4,7 +4,8 @@ Rules (team decision 27.11., documented in TASK.md question 13):
 - All ongoing findings at one station become ONE alarm (an event) with the list of its findings
   and affected screw points (management change T+5:00: bundle related events; §12). The
   headline is the most important finding: severity, then number of screw points, then kind.
-- Alarm quality: a finding only becomes an alarm after at least 2 deviating days in a row.
+- Alarm quality: a critical finding becomes an alarm (and a message) on its first day; a warning
+  only after at least 2 deviating days in a row. Until then it is only a finding.
 - A finding only counts while it is ongoing: the latest day with at least 5 cases still deviates
   (mean shift) or still spreads at least 1.5 times as much as the reference (spread increase).
 - An alarm that is still found is updated, never created again (Lernleitfaden 07: ongoing
@@ -31,7 +32,7 @@ ACTIVE = ("open", "acknowledged")
 SEVERITY_ORDER = {"warning": 1, "critical": 2}
 # Order within an alarm at equal severity and size: a rising rework rate hits production first.
 KIND_ORDER = {"rework_increase": 0, "mean_shift": 1, "spread_increase": 2}
-MIN_PERIODS = 2  # alarm only after at least 2 deviating days in a row (alarm quality)
+MIN_PERIODS = 2  # warnings: alarm only after at least 2 deviating days in a row (alarm quality)
 
 
 @dataclass
@@ -91,12 +92,14 @@ def group_findings(
     """Bundle the ongoing findings into one candidate per station (management change T+5:00).
 
     Inside a station, findings of the same kind, metric and direction are one entry with all its
-    screw points. Findings that are over (no onset) or last only one day are left out.
+    screw points. Findings that are over (no onset) and warnings of only one day are left out.
     """
     entries: dict[tuple, list[tuple[ChangeFinding, Onset]]] = defaultdict(list)
     for finding, onset in findings:
-        if onset is None or onset.periods < MIN_PERIODS:
-            continue
+        if onset is None:
+            continue  # over: the latest day with enough cases is back to normal
+        if finding.severity != "critical" and onset.periods < MIN_PERIODS:
+            continue  # a warning waits for confirmation; critical findings alarm at once
         station = stations.get(finding.group, "?")
         entries[(station, finding.kind, finding.metric, _direction(finding))].append((finding, onset))
 
