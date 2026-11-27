@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import events
 from app.db import Base, get_db
 from app.main import app
 
@@ -31,6 +32,14 @@ def db() -> Iterator[Session]:
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def no_event_listeners(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test starts without event listeners (e.g. the alarm evaluation after an import),
+    so tests don't trigger each other's work. A test that needs a listener registers its own;
+    monkeypatch restores the real list afterwards."""
+    monkeypatch.setattr(events, "_import_finished", [])
 
 
 @pytest.fixture
