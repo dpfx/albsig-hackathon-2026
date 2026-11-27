@@ -213,6 +213,8 @@ Wichtig für Analyse und Alarme:
 7. Sind die 20 finalen Zeilen von A-FS-7 mit `angle_status 01` bei `plc_status I` OK oder NOK (B9)? Das Team zählt sie vorläufig als NOK (siehe Frage 1). 19 davon haben `attempt_count=1`, zählen also gleichzeitig als FTTQ.
 8. Ist der Stammdatenwechsel (B13) eine echte Prozessänderung oder nur Datenpflege?
 9. Referenz: der ganze August oder ohne die Hochlaufphase? Ist eine rollierende Referenz erwünscht (DG §10 nennt beide)?
+   Umgesetzt: Standard ist der ganze August (`ingestion_batch = historical_2026_08`). Über `reference_from` / `reference_to` lässt er sich einschränken.
+   **Beobachtung (27.11., `/api/findings` mit 24.–31.08. gegen 10.–21.08.):** Der Winkel an A-FS-23 und A-FS-24 liegt seit etwa 26.08. um ca. 15° (≈ 1,7 s) höher, an beiden Stellen gleichzeitig (vgl. B14). Der Winkel an A-FS-8 streut dort etwa 2,4-mal so stark. Damit ist auch das Ende des August keine stabile Referenz für diese Stellen. Ursache nicht bekannt.
 
 Import:
 
