@@ -264,7 +264,10 @@ class FindingOut(BaseModel):
         description="From the zones between the limits (torque/angle) or the rework rate. "
         "info = shown only, no alarm."
     )
-    params: dict[str, float | int | str | None] = Field(
+    zone: Literal["normal", "info", "warning", "critical"] | None = Field(
+        default=None, description="Torque/angle: zone of the level (or of median +- 3 s for spread)."
+    )
+    params: dict[str, float | int | None] = Field(
         description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
         "spread_increase: ratio, reference_stddev/_n, current_stddev/_n. "
         "rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since "
@@ -325,7 +328,8 @@ class AlarmFindingOut(BaseModel):
     onset_started: date | None
     onset_detected: date | None
     periods: int | None = Field(description="Deviating days in a row (null for older alarms).")
-    details: dict[str, dict[str, float | int | str | None]]
+    zone: Literal["normal", "info", "warning", "critical"] | None = None
+    details: dict[str, dict[str, float | int | None]]
 
 
 class AlarmOut(OrmModel):
@@ -341,7 +345,7 @@ class AlarmOut(OrmModel):
     severity: Literal["warning", "critical"]
     status: Literal["open", "acknowledged", "resolved"]
     screw_point_ids: list[str]
-    details: dict[str, dict[str, float | int | str | None]] = Field(
+    details: dict[str, dict[str, float | int | None]] = Field(
         description="Per screw point the observation, same keys as the finding params: delta, "
         "delta_sd, ... (mean shift), ratio, ... (spread increase), reference_rate, current_rate, "
         "factor, reason_<code>, ... (rework increase)."

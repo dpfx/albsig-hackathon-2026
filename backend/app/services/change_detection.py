@@ -28,6 +28,7 @@ class ChangeFinding:
     metric: str
     severity: Severity
     params: dict[str, float | int | None] = field(default_factory=dict)
+    zone: str | None = None  # torque/angle: zone between the limits (services/zones.py)
 
 
 @dataclass

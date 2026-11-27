@@ -306,9 +306,7 @@ SEVERITY_OF_ZONE: dict[str, str] = {"normal": "info", "info": "info", "warning":
 
 
 def _zone_params(value: float, config: ZoneConfig) -> dict:
-    zone, _ = zone_of(value, config)
     return {
-        "zone": zone,
         "position_pct": position_pct(value, config),
         "center": config.center,
         "limit_low": config.low,
@@ -321,12 +319,13 @@ def _level_finding(point: str, metric: str, ref: Stats, run: Stats, config: Zone
     if ref.n < min_n or run.n < min_n or ref.mean is None or run.median is None:
         return None
     delta = run.mean - ref.mean
-    zone_params = _zone_params(run.median, config)
+    zone, _ = zone_of(run.median, config)
     return ChangeFinding(
         kind="mean_shift",
         group=point,
         metric=metric,
-        severity=SEVERITY_OF_ZONE[zone_params["zone"]],
+        severity=SEVERITY_OF_ZONE[zone],
+        zone=zone,
         params={
             "delta": delta,
             "delta_pct": delta / ref.mean * 100 if ref.mean else None,
@@ -336,7 +335,7 @@ def _level_finding(point: str, metric: str, ref: Stats, run: Stats, config: Zone
             "current_mean": run.mean,
             "current_median": run.median,
             "current_n": run.n,
-            **zone_params,
+            **_zone_params(run.median, config),
         },
     )
 
@@ -383,10 +382,8 @@ def find_changes(
                 if spread:
                     low, high = run.median - 3 * run.stddev, run.median + 3 * run.stddev
                     worst = max((zone_of(low, config)[0], zone_of(high, config)[0]), key=ZONE_ORDER.index)
-                    spread.severity = SEVERITY_OF_ZONE[worst]
-                    spread.params.update(
-                        zone=worst, range_low=low, range_high=high, limit_low=config.low, limit_high=config.high
-                    )
+                    spread.severity, spread.zone = SEVERITY_OF_ZONE[worst], worst
+                    spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
                     results.append((spread, onset))
     results.extend(find_rework_increases(db, filters, reference, exclude))
     order = {"critical": 0, "warning": 1, "info": 2}

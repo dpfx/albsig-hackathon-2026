@@ -32,6 +32,7 @@ ACTIVE = ("open", "acknowledged")
 SEVERITY_ORDER = {"info": 0, "warning": 1, "critical": 2}
 # Order within an alarm at equal severity and size: a rising rework rate hits production first.
 KIND_ORDER = {"rework_increase": 0, "mean_shift": 1, "spread_increase": 2}
+ZONES = ["normal", "info", "warning", "critical"]
 MIN_PERIODS = 2  # warnings: alarm only after at least 2 deviating days in a row (alarm quality)
 
 
@@ -113,6 +114,7 @@ def group_findings(
                 "metric": metric,
                 "direction": direction,
                 "severity": max((f.severity for f, _ in members), key=SEVERITY_ORDER.__getitem__),
+                "zone": max((f.zone for f, _ in members), key=lambda z: ZONES.index(z) if z else -1),
                 "screw_point_ids": sorted((f.group for f, _ in members), key=natural_key),
                 "onset_started": min(o.started for _, o in members).isoformat(),
                 "onset_detected": max(o.detected for _, o in members).isoformat(),

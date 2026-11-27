@@ -513,7 +513,7 @@ export interface components {
 			 */
 			details: {
 				[key: string]: {
-					[key: string]: number | string | null;
+					[key: string]: number | null;
 				};
 			};
 			/**
@@ -602,10 +602,12 @@ export interface components {
 			 * @description Deviating days in a row (null for older alarms).
 			 */
 			periods: number | null;
+			/** Zone */
+			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/** Details */
 			details: {
 				[key: string]: {
-					[key: string]: number | string | null;
+					[key: string]: number | null;
 				};
 			};
 		};
@@ -678,7 +680,7 @@ export interface components {
 			 */
 			details: {
 				[key: string]: {
-					[key: string]: number | string | null;
+					[key: string]: number | null;
 				};
 			};
 			/**
@@ -1029,11 +1031,16 @@ export interface components {
 			 */
 			severity: 'info' | 'warning' | 'critical';
 			/**
+			 * Zone
+			 * @description Torque/angle: zone of the level (or of median +- 3 s for spread).
+			 */
+			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
+			/**
 			 * Params
 			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset.
 			 */
 			params: {
-				[key: string]: number | string | null;
+				[key: string]: number | null;
 			};
 			/** @description Current run of deviating days: estimated start and latest day; null if over. */
 			onset: components['schemas']['OnsetOut'] | null;

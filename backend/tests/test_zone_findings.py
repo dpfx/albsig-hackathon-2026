@@ -32,7 +32,7 @@ def test_a_shift_far_from_the_limits_is_only_info(client, db):
     [finding] = mean_shift(client)
 
     assert finding["severity"] == "info"
-    assert finding["params"]["zone"] == "normal"
+    assert finding["zone"] == "normal"
     assert client.post("/api/alarms/evaluate").json()["created"] == 0
 
 
@@ -42,7 +42,7 @@ def test_a_shift_into_the_warning_zone_is_a_warning_alarm(client, db):
 
     [finding] = mean_shift(client)
 
-    assert (finding["severity"], finding["params"]["zone"]) == ("warning", "warning")
+    assert (finding["severity"], finding["zone"]) == ("warning", "warning")
     assert round(finding["params"]["position_pct"]) == 60
     assert client.post("/api/alarms/evaluate").json()["created"] == 1
 
@@ -64,7 +64,7 @@ def test_info_zone_alone_is_a_finding_even_below_one_s(client, db):
 
     [finding] = mean_shift(client)
 
-    assert (finding["severity"], finding["params"]["zone"]) == ("info", "info")
+    assert (finding["severity"], finding["zone"]) == ("info", "info")
 
 
 def test_spread_severity_comes_from_where_99_7_percent_of_the_values_reach(client, db):
@@ -73,7 +73,7 @@ def test_spread_severity_comes_from_where_99_7_percent_of_the_values_reach(clien
 
     [finding] = [f for f in client.get("/api/findings").json() if f["kind"] == "spread_increase"]
 
-    assert finding["severity"] == "critical"
+    assert (finding["severity"], finding["zone"]) == ("critical", "critical")
     assert finding["params"]["range_low"] < 10
 
 
@@ -85,3 +85,11 @@ def test_process_timeseries_reports_the_zone_lines(client, db):
     assert (zones["center"], zones["center_source"]) == (45, "reference_median")
     assert (zones["info_high"], zones["warning_high"]) == (51.25, 60)
     assert (zones["info_low"], zones["warning_low"]) == (41.25, 36)
+
+
+def test_finding_params_stay_numbers(client, db):
+    # The frontend reads params as numbers (charts); the zone is its own field.
+    add_values(db, (30, 70), (40, 50), (58, 62))
+
+    for finding in client.get("/api/findings").json():
+        assert all(value is None or isinstance(value, (int, float)) for value in finding["params"].values())

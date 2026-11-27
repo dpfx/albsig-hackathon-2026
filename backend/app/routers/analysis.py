@@ -220,6 +220,7 @@ def get_findings(
                 group=finding.group,
                 metric=finding.metric,
                 severity=finding.severity,
+                zone=finding.zone,
                 params=finding.params,
                 onset=OnsetOut(**vars(onset)) if onset else None,
             )
