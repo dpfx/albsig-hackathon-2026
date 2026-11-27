@@ -176,18 +176,33 @@ class Band(BaseModel):
     upper: float
 
 
+class OtherProgram(BaseModel):
+    """Measurements with limits other than the reference program: not compared, only listed."""
+
+    torque_min: float
+    torque_max: float
+    angle_min: float
+    angle_max: float
+    n: int
+    period_from: datetime
+    period_to: datetime
+
+
 class ProcessTimeseries(BaseModel):
     """Torque or angle of one screw point over time. Measurements: first attempts with plc_status I."""
 
     screw_point_id: str
     metric: Literal["torque", "angle"]
     unit: str = Field(description="Nm or °")
-    limits: Limits | None = Field(description="Technical min/max of the screw point.")
+    limits: Limits | None = Field(description="Technical min/max of the reference program.")
     reference: StatsOut = Field(description="August reference of this screw point.")
     band: Band | None = Field(
         description="Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s."
     )
     points: list[ProcessPoint]
+    other_programs: list[OtherProgram] = Field(
+        description="Measurements with other limits (another screw program), left out of points."
+    )
 
 
 class OnsetOut(BaseModel):
@@ -207,7 +222,9 @@ class FindingOut(BaseModel):
         description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
         "spread_increase: ratio, reference_stddev/_n, current_stddev/_n."
     )
-    onset: OnsetOut | None = Field(description="Estimated start (mean shifts only).")
+    onset: OnsetOut | None = Field(
+        description="Current run of deviating days: estimated start and latest day; null if over."
+    )
 
 
 # --- Alarms ---------------------------------------------------------------------------------
@@ -245,9 +262,17 @@ class Influence(BaseModel):
     values: list[str] = Field(description="Values in the new data that the reference never had.")
 
 
+class AlarmOtherProgram(OtherProgram):
+    screw_point_id: str
+
+
 class AlarmDetailOut(AlarmOut):
     influences: list[Influence] = Field(
         description="Possible influences: facts from the data, not causes (e.g. master-data change)."
+    )
+    other_programs: list[AlarmOtherProgram] = Field(
+        description="New measurements of these screw points with other limits than the reference "
+        "(another screw program); they are not part of the comparison."
     )
 
 

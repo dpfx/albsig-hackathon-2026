@@ -57,16 +57,21 @@ def test_mean_shift_that_is_no_longer_ongoing_is_not_a_candidate():
     assert group_findings([(shift("A-FS-23", 15), None)], STATIONS) == []
 
 
-def test_spread_increase_needs_no_onset():
-    [candidate] = group_findings([(spread("A-FS-8"), None)], STATIONS)
+def test_spread_increase_counts_while_the_latest_day_still_spreads():
+    [candidate] = group_findings([(spread("A-FS-8"), ONGOING)], STATIONS)
 
     assert candidate.key == ("spread_increase", "angle", "50", 1)
-    assert candidate.onset_started is None
+    assert candidate.onset_started == date(2026, 9, 2)
+
+
+def test_spread_increase_that_is_over_is_not_a_candidate():
+    # Ein einzelner schlechter Tag soll den Alarm nicht wochenlang offen halten.
+    assert group_findings([(spread("A-FS-8"), None)], STATIONS) == []
 
 
 def test_reconcile_creates_updates_and_resolves():
     candidates = group_findings(
-        [(shift("A-FS-23", 15), ONGOING), (spread("A-FS-8"), None)], STATIONS
+        [(shift("A-FS-23", 15), ONGOING), (spread("A-FS-8"), ONGOING)], STATIONS
     )
     active = {("mean_shift", "angle", "120", 1): 7, ("mean_shift", "torque", "50", 1): 9}
 

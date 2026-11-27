@@ -25,6 +25,8 @@ def add_case(
     first_angle: float | None = None,
     torque: float = 12.0,
     angle: float = 47.0,
+    torque_limits: tuple[float, float] = (10.2, 13.8),
+    angle_limits: tuple[float, float] = (10, 200),
     batch: str = REFERENCE_BATCH,
     variant: str = "FS-TEST-01",
     carrier: str = "201",
@@ -56,10 +58,10 @@ def add_case(
         station_plc=station_plc or "0" + station,
         description=description,
         attempt_count=attempt_count,
-        torque_min_nm=10.2,
-        torque_max_nm=13.8,
-        angle_min_deg=10,
-        angle_max_deg=200,
+        torque_min_nm=torque_limits[0],
+        torque_max_nm=torque_limits[1],
+        angle_min_deg=angle_limits[0],
+        angle_max_deg=angle_limits[1],
     )
     default_flag = "00" if attempt_count == 1 else "01"
     first_torque_status, first_angle_status = first_flags or (default_flag, default_flag)

@@ -95,4 +95,53 @@ def test_findings_report_a_spread_increase(client, db):
     findings = client.get("/api/findings").json()
 
     assert [(f["kind"], f["severity"]) for f in findings] == [("spread_increase", "critical")]
-    assert findings[0]["onset"] is None
+    assert findings[0]["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3}
+
+
+def add_other_program(db, n=3):
+    """Like 09.09. in wave 1: a few products with other limits (110-145 Nm) and torque near 120."""
+    for i in range(n):
+        add_case(
+            db, product_id=f"X{i}", timestamp=datetime(2026, 9, 2, 9, i), torque=120.0 + i,
+            torque_limits=(110, 145), angle_limits=(75, 105), batch="wave_1",
+        )
+
+
+def test_measurements_of_another_program_are_not_compared_with_the_reference(client, db):
+    # Lernleitfaden 05: nur dasselbe Programm vergleichen. Programm = Satz der Grenzwerte.
+    for i in range(30):
+        add_case(db, product_id=f"R{i}", timestamp=datetime(2026, 8, 3 + i % 3, 10), torque=11.9 if i % 2 else 12.1)
+    add_september(db, [47.0] * 30)
+    add_other_program(db)
+
+    assert client.get("/api/findings").json() == []
+
+
+def test_process_timeseries_reports_measurements_with_other_limits_separately(client, db):
+    add_reference(db)
+    add_september(db, [45.0] * 30)
+    add_other_program(db)
+
+    body = client.get(
+        "/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "torque", "date_from": "2026-09-01"}
+    ).json()
+
+    assert body["limits"] == {"min": 10.2, "max": 13.8}
+    assert sum(p["n"] for p in body["points"]) == 30
+    assert body["other_programs"] == [
+        {
+            "torque_min": 110,
+            "torque_max": 145,
+            "angle_min": 75,
+            "angle_max": 105,
+            "n": 3,
+            "period_from": "2026-09-02T09:00:00",
+            "period_to": "2026-09-02T09:02:00",
+        }
+    ]
+
+
+def test_process_timeseries_of_a_screw_point_without_data_is_empty(client, db):
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-99", "metric": "torque"}).json()
+
+    assert (body["limits"], body["points"], body["other_programs"]) == (None, [], [])

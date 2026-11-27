@@ -10,7 +10,7 @@ A finding is an observation, never a confirmed cause (TASK.md K2). Findings are 
 (`kind` + `params`); the frontend builds the German sentence (backend/CLAUDE.md).
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
@@ -110,27 +110,13 @@ def detect_spread_increase(
     )
 
 
-def estimate_onset(
-    buckets: Sequence[Bucket], reference: Stats, *, min_effect_sd: float = 1.0, min_bucket_n: int = 5
-) -> Onset | None:
-    """Since when does the change last? (TASK.md V15)
+def _trailing_run(buckets: Sequence[Bucket], direction: Callable[[Bucket], int], min_bucket_n: int) -> Onset | None:
+    """The current run of periods that deviate in the same direction (+1/-1; 0 = normal).
 
-    Walks back from the latest period while its mean deviates from the reference by at least
-    `min_effect_sd` in the same direction. A period with fewer than `min_bucket_n` cases ends the
-    run; at the end of the series such periods are skipped. None if the latest period with
-    enough cases is not deviating.
+    A period with fewer than `min_bucket_n` cases ends the run; at the end of the series such
+    periods are skipped (no evidence either way). None if the latest period with enough cases is
+    normal.
     """
-    if not reference.stddev or reference.mean is None:
-        return None
-
-    def direction(bucket: Bucket) -> int:
-        stats = bucket.stats
-        if stats.n < min_bucket_n or stats.mean is None:
-            return 0
-        delta_sd = (stats.mean - reference.mean) / reference.stddev
-        return 1 if delta_sd >= min_effect_sd else -1 if delta_sd <= -min_effect_sd else 0
-
-    # Trailing periods with too few cases are no evidence either way: skip them.
     end = len(buckets) - 1
     while end >= 0 and buckets[end].stats.n < min_bucket_n:
         end -= 1
@@ -138,10 +124,42 @@ def estimate_onset(
         return None
     trend = direction(buckets[end])
     start = end
-    while start > 0 and direction(buckets[start - 1]) == trend:
+    while start > 0 and buckets[start - 1].stats.n >= min_bucket_n and direction(buckets[start - 1]) == trend:
         start -= 1
     return Onset(
         started=buckets[start].period_start,
         detected=buckets[end].period_start,
         periods=end - start + 1,
     )
+
+
+def estimate_onset(
+    buckets: Sequence[Bucket], reference: Stats, *, min_effect_sd: float = 1.0, min_bucket_n: int = 5
+) -> Onset | None:
+    """Since when does the mean shift last? (TASK.md V15) Periods whose mean deviates from the
+    reference by at least `min_effect_sd` reference standard deviations, in the same direction."""
+    if not reference.stddev or reference.mean is None:
+        return None
+
+    def direction(bucket: Bucket) -> int:
+        if bucket.stats.mean is None:
+            return 0
+        delta_sd = (bucket.stats.mean - reference.mean) / reference.stddev
+        return 1 if delta_sd >= min_effect_sd else -1 if delta_sd <= -min_effect_sd else 0
+
+    return _trailing_run(buckets, direction, min_bucket_n)
+
+
+def estimate_spread_onset(
+    buckets: Sequence[Bucket], reference: Stats, *, min_ratio: float = 1.5, min_bucket_n: int = 5
+) -> Onset | None:
+    """Since when does the spread increase last? Periods whose standard deviation is at least
+    `min_ratio` times the reference standard deviation."""
+    if not reference.stddev:
+        return None
+
+    def direction(bucket: Bucket) -> int:
+        stddev = bucket.stats.stddev
+        return 1 if stddev is not None and stddev / reference.stddev >= min_ratio else 0
+
+    return _trailing_run(buckets, direction, min_bucket_n)

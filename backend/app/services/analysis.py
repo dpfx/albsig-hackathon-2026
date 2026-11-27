@@ -5,7 +5,7 @@ timeseries.py; this module only selects rows and hands them over, so each rule e
 """
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -30,6 +30,7 @@ from app.services.change_detection import (
     detect_mean_shift,
     detect_spread_increase,
     estimate_onset,
+    estimate_spread_onset,
 )
 from app.services.timeseries import (
     Granularity,
@@ -172,10 +173,20 @@ Metric = Literal["torque", "angle"]
 UNITS: dict[str, str] = {"torque": "Nm", "angle": "°"}
 
 
-def _value_columns(metric: Metric):
-    if metric == "torque":
-        return ScrewResult.torque_actual_nm, ScrewResult.torque_min_nm, ScrewResult.torque_max_nm
-    return ScrewResult.angle_actual_deg, ScrewResult.angle_min_deg, ScrewResult.angle_max_deg
+Program = tuple[float, float, float, float]  # torque_min, torque_max, angle_min, angle_max
+PROGRAM_COLUMNS = (
+    ScrewResult.torque_min_nm,
+    ScrewResult.torque_max_nm,
+    ScrewResult.angle_min_deg,
+    ScrewResult.angle_max_deg,
+)
+
+
+@dataclass
+class Measurement:
+    timestamp: datetime
+    value: float
+    program: Program  # the limit set of the row, our stand-in for the screw program
 
 
 def load_measurements_by_point(
@@ -185,9 +196,10 @@ def load_measurements_by_point(
     *,
     batch: str | None = None,
     exclude_batch: str | None = None,
-) -> dict[str, list[tuple[datetime, float]]]:
-    """Valid process measurements (see is_process_measurement) per screw point, as (time, value)."""
-    value, _, _ = _value_columns(metric)
+    screw_point_ids: Iterable[str] | None = None,
+) -> dict[str, list[Measurement]]:
+    """Valid process measurements (see is_process_measurement) per screw point, with their limits."""
+    value = ScrewResult.torque_actual_nm if metric == "torque" else ScrewResult.angle_actual_deg
     query = _filtered(
         select(
             ScrewResult.screw_point_id,
@@ -195,28 +207,61 @@ def load_measurements_by_point(
             ScrewResult.status,
             ScrewResult.plc_status,
             value,
+            *PROGRAM_COLUMNS,
         ),
         filters,
         batch,
         exclude_batch,
     )
-    points: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
-    for point, timestamp, status, plc_status, measured in db.execute(query):
+    if screw_point_ids is not None:
+        query = query.where(ScrewResult.screw_point_id.in_(list(screw_point_ids)))
+    points: dict[str, list[Measurement]] = defaultdict(list)
+    for point, timestamp, status, plc_status, measured, *program in db.execute(query):
         if is_process_measurement(status=status, plc_status=plc_status):
-            points[point].append((timestamp, measured))
+            points[point].append(Measurement(timestamp, measured, tuple(program)))
     return points
 
 
-def load_limits(db: Session, screw_point_id: str, metric: Metric) -> tuple[float, float] | None:
-    """Technical min/max of a screw point (constant per screw point in August, B12); latest row wins."""
-    _, low, high = _value_columns(metric)
-    row = db.execute(
-        select(low, high)
-        .where(ScrewResult.screw_point_id == screw_point_id)
-        .order_by(ScrewResult.production_timestamp.desc())
-        .limit(1)
-    ).first()
-    return (row[0], row[1]) if row else None
+def reference_program(measurements: Iterable[Measurement]) -> Program | None:
+    """The most common limit set: the program the reference ran with (one per point in August, B12)."""
+    counts = Counter(m.program for m in measurements)
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def split_by_program(
+    measurements: Iterable[Measurement], program: Program | None
+) -> tuple[list[tuple[datetime, float]], list[Measurement]]:
+    """(time, value) of the measurements with `program`, and the others.
+
+    Only the same program is compared with the reference (Lernleitfaden 05: same screw point, same
+    program). Without a reference program everything counts as the same program.
+    """
+    same, other = [], []
+    for m in measurements:
+        if program is None or m.program == program:
+            same.append((m.timestamp, m.value))
+        else:
+            other.append(m)
+    return same, other
+
+
+def summarize_programs(measurements: Iterable[Measurement]) -> list[dict]:
+    """Per limit set: n and period, for measurements that were left out of the comparison."""
+    grouped: dict[Program, list[datetime]] = defaultdict(list)
+    for m in measurements:
+        grouped[m.program].append(m.timestamp)
+    return [
+        {
+            "torque_min": program[0],
+            "torque_max": program[1],
+            "angle_min": program[2],
+            "angle_max": program[3],
+            "n": len(times),
+            "period_from": min(times),
+            "period_to": max(times),
+        }
+        for program, times in sorted(grouped.items())
+    ]
 
 
 def find_changes(
@@ -224,8 +269,9 @@ def find_changes(
 ) -> list[tuple[ChangeFinding, Onset | None]]:
     """Mean shifts and spread increases per screw point and metric against the reference.
 
-    Without a date filter the current period is everything outside the reference batch, i.e. the
-    new data waves. The onset is estimated from daily means (mean shifts only). Critical first.
+    Only measurements with the reference program are compared. Without a date filter the current
+    period is everything outside the reference batch, i.e. the new data waves. The onset (the
+    current run of deviating days) comes from daily means or daily spreads. Critical first.
     """
     exclude = REFERENCE_BATCH if filters.date_from is None and filters.date_to is None else None
     results: list[tuple[ChangeFinding, Onset | None]] = []
@@ -233,16 +279,36 @@ def find_changes(
         reference_points = load_measurements_by_point(db, reference, metric, batch=REFERENCE_BATCH)
         current_points = load_measurements_by_point(db, filters, metric, exclude_batch=exclude)
         for point, measurements in current_points.items():
-            ref = descriptive_stats([v for _, v in reference_points.get(point, [])])
-            cur = descriptive_stats([v for _, v in measurements])
+            program = reference_program(reference_points.get(point, []))
+            ref_values, _ = split_by_program(reference_points.get(point, []), program)
+            current, _ = split_by_program(measurements, program)
+            ref = descriptive_stats([v for _, v in ref_values])
+            cur = descriptive_stats([v for _, v in current])
+            days = bucket_stats(current, "day")
             shift = detect_mean_shift(group=point, metric=metric, reference=ref, current=cur)
             if shift:
-                results.append((shift, estimate_onset(bucket_stats(measurements, "day"), ref)))
+                results.append((shift, estimate_onset(days, ref)))
             spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=cur)
             if spread:
-                results.append((spread, None))
+                results.append((spread, estimate_spread_onset(days, ref)))
     order = {"critical": 0, "warning": 1}
     return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))
+
+
+def other_programs(db: Session, screw_point_ids: list[str], reference: Filters) -> list[dict]:
+    """Measurements in the new data whose limits differ from the reference program, per screw point."""
+    result = []
+    reference_points = load_measurements_by_point(
+        db, reference, "torque", batch=REFERENCE_BATCH, screw_point_ids=screw_point_ids
+    )
+    current_points = load_measurements_by_point(
+        db, Filters(), "torque", exclude_batch=REFERENCE_BATCH, screw_point_ids=screw_point_ids
+    )
+    for point in sorted(current_points, key=natural_key):
+        program = reference_program(reference_points.get(point, []))
+        _, other = split_by_program(current_points[point], program)
+        result.extend({"screw_point_id": point, **entry} for entry in summarize_programs(other))
+    return result
 
 
 GroupBy = Literal["screw_point_id", "product_variant", "fixture_carrier", "station"]
