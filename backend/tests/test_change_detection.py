@@ -10,6 +10,8 @@ from datetime import date
 import pytest
 
 from app.services.change_detection import (
+    RateBucket,
+    detect_rework_increase,
     detect_mean_shift,
     detect_spread_increase,
     estimate_onset,
@@ -158,3 +160,71 @@ def test_no_spread_onset_when_the_latest_day_is_calm_again():
     buckets = [_spread_day(1, 6.0), _spread_day(2, 2.2), _spread_day(3, 2.0, n=3)]
 
     assert estimate_spread_onset(buckets, reference) is None
+
+
+# Nacharbeitsquote: p-Karte (Shewhart für Anteile). Obere Grenze je Tag = p0 + 3 * sqrt(p0(1-p0)/n).
+
+
+def _rework_day(day: int, events: int, n: int = 250) -> RateBucket:
+    return RateBucket(period_start=date(2026, 9, day), events=events, n=n)
+
+
+def test_rework_increase_like_wave_2_at_a_fs_21():
+    # Referenz August A-FS-21: 85 / 2.926 = 2,9 %. Grenze bei n = 250: 2,9 % + 3 * 1,06 % = 6,1 %.
+    days = [_rework_day(15, 3), _rework_day(16, 4), _rework_day(17, 19), _rework_day(18, 34), _rework_day(19, 38)]
+
+    finding, onset = detect_rework_increase(group="A-FS-21", reference_events=85, reference_n=2926, days=days)
+
+    assert (finding.kind, finding.metric) == ("rework_increase", "rework")
+    assert (onset.started, onset.detected, onset.periods) == (date(2026, 9, 17), date(2026, 9, 19), 3)
+    assert finding.params["current_events"] == 91
+    assert finding.params["current_n"] == 750
+    assert finding.params["reference_rate"] == pytest.approx(85 / 2926)
+    assert finding.params["factor"] == pytest.approx((91 / 750) / (85 / 2926))
+    assert finding.severity == "critical"  # mindestens 3-mal die Referenzquote
+
+
+def test_rework_increase_below_three_times_the_reference_is_a_warning():
+    # 6,8 % (17 / 250) liegt über der Grenze von 6,1 %, aber unter 3 * 2,9 % = 8,7 %.
+    finding, _ = detect_rework_increase(
+        group="A-FS-21", reference_events=85, reference_n=2926, days=[_rework_day(17, 17)]
+    )
+
+    assert finding.severity == "warning"
+
+
+def test_no_rework_alarm_when_the_latest_day_is_normal_again():
+    days = [_rework_day(17, 30), _rework_day(18, 5)]
+
+    assert detect_rework_increase(group="A-FS-21", reference_events=85, reference_n=2926, days=days) is None
+
+
+def test_a_single_rework_at_a_point_without_rework_in_august_is_no_alarm():
+    # A-FS-9: 0 Nacharbeit im August. Ein Fall an einem Tag darf keinen Alarm auslösen (min. 3 Fälle).
+    days = [_rework_day(17, 1)]
+
+    assert detect_rework_increase(group="A-FS-9", reference_events=0, reference_n=2926, days=days) is None
+
+
+def test_rework_at_a_point_without_rework_in_august_alarms_from_three_cases():
+    days = [_rework_day(17, 3)]
+
+    finding, _ = detect_rework_increase(group="A-FS-9", reference_events=0, reference_n=2926, days=days)
+
+    assert finding.severity == "critical"
+    assert finding.params["factor"] is None  # undefiniert bei Referenzquote 0
+
+
+def test_days_with_too_few_cases_are_no_evidence():
+    # Angebrochener letzter Tag (n = 10): übersprungen, Tag davor entscheidet.
+    days = [_rework_day(17, 30), _rework_day(18, 5, n=10)]
+
+    _, onset = detect_rework_increase(group="A-FS-21", reference_events=85, reference_n=2926, days=days)
+
+    assert onset.detected == date(2026, 9, 17)
+
+
+def test_no_rework_alarm_without_a_reference():
+    days = [_rework_day(17, 30)]
+
+    assert detect_rework_increase(group="A-FS-21", reference_events=0, reference_n=10, days=days) is None

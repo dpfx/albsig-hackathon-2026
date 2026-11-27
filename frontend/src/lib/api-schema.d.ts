@@ -435,12 +435,12 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
 			/**
 			 * Metric
 			 * @enum {string}
 			 */
-			metric: 'torque' | 'angle';
+			metric: 'torque' | 'angle' | 'rework';
 			/** Station */
 			station: string;
 			/**
@@ -462,7 +462,7 @@ export interface components {
 			screw_point_ids: string[];
 			/**
 			 * Details
-			 * @description Per screw point the observation: delta, delta_sd, reference_mean, reference_n, current_mean, current_n (mean shift) or ratio, ... (spread increase).
+			 * @description Per screw point the observation, same keys as the finding params: delta, delta_sd, ... (mean shift), ratio, ... (spread increase), reference_rate, current_rate, factor, reason_<code>, ... (rework increase).
 			 */
 			details: {
 				[key: string]: {
@@ -548,12 +548,12 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
 			/**
 			 * Metric
 			 * @enum {string}
 			 */
-			metric: 'torque' | 'angle';
+			metric: 'torque' | 'angle' | 'rework';
 			/** Station */
 			station: string;
 			/**
@@ -575,7 +575,7 @@ export interface components {
 			screw_point_ids: string[];
 			/**
 			 * Details
-			 * @description Per screw point the observation: delta, delta_sd, reference_mean, reference_n, current_mean, current_n (mean shift) or ratio, ... (spread increase).
+			 * @description Per screw point the observation, same keys as the finding params: delta, delta_sd, ... (mean shift), ratio, ... (spread increase), reference_rate, current_rate, factor, reason_<code>, ... (rework increase).
 			 */
 			details: {
 				[key: string]: {
@@ -884,7 +884,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
 			/**
 			 * Group
 			 * @description Screw point.
@@ -894,7 +894,7 @@ export interface components {
 			 * Metric
 			 * @enum {string}
 			 */
-			metric: 'torque' | 'angle';
+			metric: 'torque' | 'angle' | 'rework';
 			/**
 			 * Severity
 			 * @enum {string}
@@ -902,7 +902,7 @@ export interface components {
 			severity: 'warning' | 'critical';
 			/**
 			 * Params
-			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n.
+			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset.
 			 */
 			params: {
 				[key: string]: number | null;

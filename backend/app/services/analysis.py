@@ -30,6 +30,8 @@ from app.services.change_detection import (
     Onset,
     detect_mean_shift,
     detect_spread_increase,
+    RateBucket,
+    detect_rework_increase,
     estimate_onset,
     estimate_spread_onset,
 )
@@ -292,8 +294,50 @@ def find_changes(
             spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=cur)
             if spread:
                 results.append((spread, estimate_spread_onset(days, ref)))
+    results.extend(find_rework_increases(db, filters, reference, exclude))
     order = {"critical": 0, "warning": 1}
     return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))
+
+
+def find_rework_increases(
+    db: Session, filters: Filters, reference: Filters, exclude: str | None
+) -> list[tuple[ChangeFinding, Onset]]:
+    """Rising rework rate per screw point against its reference rate (p-chart per day).
+
+    The params also count the rework reasons of the cases since the onset ("reason_<code>").
+    """
+    reference_cases = load_cases(db, reference, batch=REFERENCE_BATCH)
+    current_cases = load_cases(db, filters, exclude_batch=exclude)
+    reference_by_point: dict[str, list[Case]] = defaultdict(list)
+    for case in reference_cases:
+        reference_by_point[case.screw_point_id].append(case)
+    current_by_point: dict[str, list[Case]] = defaultdict(list)
+    for case in current_cases:
+        current_by_point[case.screw_point_id].append(case)
+
+    results = []
+    for point, cases in current_by_point.items():
+        per_day: dict[date, list[Case]] = defaultdict(list)
+        for case in cases:
+            per_day[case.timestamp.date()].append(case)
+        days = [
+            RateBucket(period_start=day, events=sum(c.attempt_count > 1 for c in per_day[day]), n=len(per_day[day]))
+            for day in sorted(per_day)
+        ]
+        ref = reference_by_point.get(point, [])
+        found = detect_rework_increase(
+            group=point,
+            reference_events=sum(c.attempt_count > 1 for c in ref),
+            reference_n=len(ref),
+            days=days,
+        )
+        if found:
+            finding, onset = found
+            since_onset = [c for c in cases if onset.started <= c.timestamp.date() <= onset.detected]
+            for reason, count in reason_counts(since_onset, "rework_reasons").items():
+                finding.params[f"reason_{reason}"] = count
+            results.append((finding, onset))
+    return results
 
 
 def other_programs(db: Session, screw_point_ids: list[str], reference: Filters) -> list[dict]:
