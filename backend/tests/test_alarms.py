@@ -79,9 +79,25 @@ def test_a_finding_that_is_over_is_no_alarm():
     assert group_findings([(shift("A-FS-23", 15), None)], STATIONS) == []
 
 
-def test_a_single_deviating_day_is_no_alarm():
-    # Alarmqualität: erst ab 2 Tagen in Folge. Ein Tag bleibt ein Befund in /api/findings.
-    assert group_findings([(rework("A-FS-21"), ONE_DAY)], STATIONS) == []
+def test_a_single_day_warning_is_no_alarm_yet():
+    # Warnungen erst nach Bestätigung: 2 auffällige Tage in Folge. Bis dahin nur ein Befund.
+    assert group_findings([(shift("A-FS-23", 10, "warning"), ONE_DAY)], STATIONS) == []
+
+
+def test_a_critical_finding_is_an_alarm_from_the_first_day():
+    # Kritisch geht sofort raus (Team-Entscheidung 27.11.).
+    [candidate] = group_findings([(rework("A-FS-21", "critical"), ONE_DAY)], STATIONS)
+
+    assert (candidate.key, candidate.severity) == ("120", "critical")
+
+
+def test_an_unconfirmed_warning_does_not_join_a_critical_alarm():
+    # Ein noch unbestätigter 1-Tages-Befund wird erst nach dem 2. Tag Teil des Alarms.
+    [candidate] = group_findings(
+        [(rework("A-FS-21", "critical"), ONE_DAY), (shift("A-FS-23", 10, "warning"), ONE_DAY)], STATIONS
+    )
+
+    assert [f["kind"] for f in candidate.findings] == ["rework_increase"]
 
 
 def test_reconcile_creates_updates_and_resolves_per_station():

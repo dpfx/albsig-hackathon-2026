@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 
 from app import listeners  # noqa: F401  registers the after-import listener
-from app.routers import alarms, analysis, examples, health, imports, notifications
+from app.routers import alarms, analysis, examples, health, imports, notifications, zones
 from app.services import cache
 
 logging.basicConfig(level=logging.INFO)
@@ -38,4 +38,5 @@ api.include_router(imports.router)
 api.include_router(analysis.router)
 api.include_router(alarms.router)
 api.include_router(notifications.router)
+api.include_router(zones.router)
 app.include_router(api)

@@ -5,6 +5,7 @@ timeseries.py; this module only selects rows and hands them over, so each rule e
 """
 
 import re
+import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
-from app.models import ScrewResult
+from app.models import ScrewResult, ZoneSetting
 from app.services.kpi import (
     GroupComparison,
     QualityKpis,
@@ -28,14 +29,22 @@ from app.services.kpi import (
 from app.services.change_detection import (
     ChangeFinding,
     Onset,
-    detect_mean_shift,
     detect_spread_increase,
     RateBucket,
     detect_rework_increase,
-    estimate_onset,
+    estimate_level_onset,
     estimate_spread_onset,
 )
+from app.services.zones import (
+    DEFAULT_INFO_PCT,
+    DEFAULT_WARNING_PCT,
+    ZoneConfig,
+    default_center,
+    position_pct,
+    zone_of,
+)
 from app.services.timeseries import (
+    Stats,
     Granularity,
     bucket_stats,
     descriptive_stats,
@@ -267,44 +276,121 @@ def summarize_programs(measurements: Iterable[Measurement]) -> list[dict]:
     ]
 
 
+def zone_settings(db: Session) -> dict[tuple[str, str], ZoneSetting]:
+    return {(z.screw_point_id, z.metric): z for z in db.scalars(select(ZoneSetting))}
+
+
+def zone_config(
+    metric: Metric, program: Program, reference_values: list[float], setting: ZoneSetting | None
+) -> tuple[ZoneConfig, str]:
+    """The zones of one screw point and metric: limits from its program, centre and percentages
+    from the default or an own setting. Returns (config, centre source)."""
+    low, high = program[:2] if metric == "torque" else program[2:]
+    median = statistics.median(reference_values) if reference_values else None
+    center, source = default_center(metric, low=low, high=high, reference_median=median)
+    if setting is not None and setting.center is not None:
+        center, source = setting.center, "custom"
+    return (
+        ZoneConfig(
+            center=center,
+            low=low,
+            high=high,
+            info_pct=setting.info_pct if setting else DEFAULT_INFO_PCT,
+            warning_pct=setting.warning_pct if setting else DEFAULT_WARNING_PCT,
+        ),
+        source,
+    )
+
+
+SEVERITY_OF_ZONE: dict[str, str] = {"normal": "info", "info": "info", "warning": "warning", "critical": "critical"}
+
+
+def _zone_params(value: float, config: ZoneConfig) -> dict:
+    return {
+        "position_pct": position_pct(value, config),
+        "center": config.center,
+        "limit_low": config.low,
+        "limit_high": config.high,
+    }
+
+
+def _level_finding(point: str, metric: str, ref: Stats, run: Stats, config: ZoneConfig, min_n: int = 30):
+    """Level change over the run: severity from the zone of the run median (normal/info -> info)."""
+    if ref.n < min_n or run.n < min_n or ref.mean is None or run.median is None:
+        return None
+    delta = run.mean - ref.mean
+    zone, _ = zone_of(run.median, config)
+    return ChangeFinding(
+        kind="mean_shift",
+        group=point,
+        metric=metric,
+        severity=SEVERITY_OF_ZONE[zone],
+        zone=zone,
+        params={
+            "delta": delta,
+            "delta_pct": delta / ref.mean * 100 if ref.mean else None,
+            "delta_sd": delta / ref.stddev if ref.stddev else None,
+            "reference_mean": ref.mean,
+            "reference_n": ref.n,
+            "current_mean": run.mean,
+            "current_median": run.median,
+            "current_n": run.n,
+            **_zone_params(run.median, config),
+        },
+    )
+
+
 def find_changes(
     db: Session, filters: Filters, reference: Filters
 ) -> list[tuple[ChangeFinding, Onset | None]]:
-    """Mean shifts and spread increases per screw point and metric against the reference.
+    """Level and spread changes per screw point and metric, plus rising rework rates.
 
     Only measurements with the reference program are compared. Without a date filter the new data
     waves are searched (everything outside the reference batch). Each finding is decided on the
-    current run of deviating days (daily means or daily spreads, like the p-chart for rework) and
-    its numbers describe exactly that run. Critical first.
+    current run of deviating days and its numbers describe exactly that run.
+    Severity (team decision 27.11.) comes from the zones between the limits (services/zones.py):
+    level = zone of the run median; spread = the worse zone of median +- 3 s (where 99.7 % of the
+    values reach). Normal and info zone both give severity "info" (shown, no alarm). Critical first.
     """
     exclude = REFERENCE_BATCH if filters.date_from is None and filters.date_to is None else None
+    settings = zone_settings(db)
     results: list[tuple[ChangeFinding, Onset | None]] = []
     for metric in ("torque", "angle"):
         reference_points = load_measurements_by_point(db, reference, metric, batch=REFERENCE_BATCH)
         current_points = load_measurements_by_point(db, filters, metric, exclude_batch=exclude)
         for point, measurements in current_points.items():
-            program = reference_program(reference_points.get(point, []))
+            program = reference_program(reference_points.get(point, [])) or reference_program(measurements)
             ref_values, _ = split_by_program(reference_points.get(point, []), program)
             current, _ = split_by_program(measurements, program)
             ref = descriptive_stats([v for _, v in ref_values])
+            config, _ = zone_config(metric, program, [v for _, v in ref_values], settings.get((point, metric)))
             days = bucket_stats(current, "day")
-            # Decide on the current run of deviating days, not on the mean since the first new
-            # day: a change of the last days must not be diluted by many normal days before.
-            for onset, detect in (
-                (estimate_onset(days, ref), detect_mean_shift),
-                (estimate_spread_onset(days, ref), detect_spread_increase),
-            ):
-                if onset is None:
-                    continue
-                run = descriptive_stats(
-                    [v for t, v in current if onset.started <= t.date() <= onset.detected]
-                )
-                found = detect(group=point, metric=metric, reference=ref, current=run)
-                if found:
-                    results.append((found, onset))
+
+            def run_stats(onset: Onset) -> Stats:
+                return descriptive_stats([v for t, v in current if onset.started <= t.date() <= onset.detected])
+
+            onset = estimate_level_onset(days, ref, lambda median: zone_of(median, config)[1])
+            if onset:
+                level = _level_finding(point, metric, ref, run_stats(onset), config)
+                if level:
+                    results.append((level, onset))
+
+            onset = estimate_spread_onset(days, ref)
+            if onset:
+                run = run_stats(onset)
+                spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=run)
+                if spread:
+                    low, high = run.median - 3 * run.stddev, run.median + 3 * run.stddev
+                    worst = max((zone_of(low, config)[0], zone_of(high, config)[0]), key=ZONE_ORDER.index)
+                    spread.severity, spread.zone = SEVERITY_OF_ZONE[worst], worst
+                    spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
+                    results.append((spread, onset))
     results.extend(find_rework_increases(db, filters, reference, exclude))
-    order = {"critical": 0, "warning": 1}
+    order = {"critical": 0, "warning": 1, "info": 2}
     return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))
+
+
+ZONE_ORDER = ["normal", "info", "warning", "critical"]
 
 
 def find_rework_increases(
@@ -449,3 +535,44 @@ def filter_options(db: Session) -> dict:
             {"ingestion_batch": b, "n": n, "period_from": start, "period_to": end} for b, n, start, end in batches
         ],
     }
+
+
+def zone_lines(config: ZoneConfig, source: str) -> dict:
+    """Absolute zone lines of one config (for charts and the settings page)."""
+    return {
+        "center": config.center,
+        "center_source": source,
+        "info_pct": config.info_pct,
+        "warning_pct": config.warning_pct,
+        "info_low": config.line(config.info_pct, -1),
+        "info_high": config.line(config.info_pct, 1),
+        "warning_low": config.line(config.warning_pct, -1),
+        "warning_high": config.line(config.warning_pct, 1),
+        "limit_low": config.low,
+        "limit_high": config.high,
+    }
+
+
+def all_zone_settings(db: Session) -> list[dict]:
+    """Zones of every screw point and metric with limits from its reference program."""
+    settings = zone_settings(db)
+    result = []
+    for metric in ("torque", "angle"):
+        reference_points = load_measurements_by_point(db, Filters(), metric, batch=REFERENCE_BATCH)
+        current_points = load_measurements_by_point(db, Filters(), metric, exclude_batch=REFERENCE_BATCH)
+        for point in set(reference_points) | set(current_points):
+            program = reference_program(reference_points.get(point, [])) or reference_program(current_points[point])
+            values = [v for _, v in split_by_program(reference_points.get(point, []), program)[0]]
+            own = settings.get((point, metric))
+            config, source = zone_config(metric, program, values, own)
+            default, _ = zone_config(metric, program, values, None)
+            result.append(
+                {
+                    "screw_point_id": point,
+                    "metric": metric,
+                    "custom": own is not None,
+                    "default_center": default.center,
+                    **zone_lines(config, source),
+                }
+            )
+    return sorted(result, key=lambda z: (natural_key(z["screw_point_id"]), z["metric"] != "torque"))

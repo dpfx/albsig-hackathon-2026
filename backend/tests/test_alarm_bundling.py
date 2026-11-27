@@ -17,6 +17,7 @@ def add_reference(db, points=("A-FS-21", "A-FS-22", "A-FS-23"), station="120"):
             add_case(
                 db, product_id=f"R{i}", timestamp=datetime(2026, 8, 3 + i % 5, 10), screw_point_id=point,
                 station=station, attempt_count=2 if i < 3 else 1, angle=40.0 if i % 2 else 50.0,
+                angle_limits=(30, 70),  # +15° from 45° = 60 % of the way to max: warning zone
             )
 
 
@@ -28,7 +29,7 @@ def add_days(db, point, days, reworked=0, angle=(40.0, 50.0), station="120", cas
                 db, product_id=f"S{day}-{i}", timestamp=datetime(2026, 9, day, 6 + i // 60, i % 60), screw_point_id=point,
                 station=station, batch="wave", attempt_count=2 if rework else 1,
                 first_plc_status="N" if rework else "I", first_torque=0.2 if rework else None,
-                first_angle=999.99 if rework else None, angle=angle[i % 2],
+                first_angle=999.99 if rework else None, angle=angle[i % 2], angle_limits=(30, 70),
             )
 
 
@@ -59,13 +60,30 @@ def test_rework_and_angle_changes_at_one_station_are_one_alarm_and_one_mail(clie
     ) < body.index("Interpretation")
 
 
-def test_a_single_deviating_day_raises_no_alarm(client, db):
+def test_a_single_day_warning_raises_no_alarm_yet(client, db, fake_smtp):  # noqa: F811
+    client.post("/api/notification-channels", json=EMAIL_CHANNEL)
     add_reference(db, points=("A-FS-21",))
-    add_days(db, "A-FS-21", [15, 16])
-    add_days(db, "A-FS-21", [17], reworked=12)
+    add_days(db, "A-FS-21", [15, 16], cases=400)
+    add_days(db, "A-FS-21", [17], reworked=28, cases=400)  # 7 %: warning (see below)
 
     assert client.post("/api/alarms/evaluate").json()["created"] == 0
+    assert fake_smtp.sent == []
     assert any(f["kind"] == "rework_increase" for f in client.get("/api/findings").json())  # still a finding
+
+
+def test_a_critical_finding_raises_an_alarm_and_a_mail_on_the_first_day(client, db, fake_smtp):  # noqa: F811
+    client.post("/api/notification-channels", json=EMAIL_CHANNEL)
+    add_reference(db, points=("A-FS-21",))
+    add_days(db, "A-FS-21", [15, 16])
+    add_days(db, "A-FS-21", [17], reworked=12)  # 30 % instead of 3 %: critical
+
+    summary = client.post("/api/alarms/evaluate").json()
+    add_days(db, "A-FS-21", [18], reworked=12)  # still critical the next day
+    again = client.post("/api/alarms/evaluate").json()
+
+    assert (summary["created"], summary["notifications_sent"]) == (1, 1)
+    assert (again["created"], again["updated"], again["notifications_sent"]) == (0, 1, 0)
+    assert len(fake_smtp.sent) == 1  # bundled: no second mail
 
 
 def test_escalation_to_critical_sends_a_mail_but_an_unchanged_alarm_does_not(client, db, fake_smtp):  # noqa: F811

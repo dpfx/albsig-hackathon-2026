@@ -5,7 +5,7 @@ After changing a model, create a migration:  make migration m="describe the chan
 
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -117,7 +117,7 @@ class Alarm(Base):
     details: Mapped[dict] = mapped_column(JSON)  # headline finding per screw point: delta, n, ...
     # All bundled findings, most important first (kind, metric, direction, severity, screw points,
     # onset, details). kind/metric/direction/details above repeat the first one (the headline).
-    findings: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    findings: Mapped[list[dict]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
     onset_started: Mapped[date | None]  # production date the change began (estimated)
     onset_detected: Mapped[date | None]  # latest production date that still deviates
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -139,6 +139,25 @@ class NotificationChannel(Base):
     name: Mapped[str]
     type: Mapped[str]
     enabled: Mapped[bool] = mapped_column(default=True)
-    min_severity: Mapped[str] = mapped_column(default="warning")  # "critical": only critical alarms
+    # "critical": only critical alarms
+    min_severity: Mapped[str] = mapped_column(default="warning", server_default="warning")
     config: Mapped[dict] = mapped_column(JSON)  # holds the SMTP password: never returned by the API
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ZoneSetting(Base):
+    """Own zone settings for one screw point and metric (app/services/zones.py).
+
+    Only stored when someone changes the defaults; center None = default centre.
+    """
+
+    __tablename__ = "zone_settings"
+    __table_args__ = (UniqueConstraint("screw_point_id", "metric", name="uq_zone_settings_point_metric"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    screw_point_id: Mapped[str]
+    metric: Mapped[str]  # "torque" or "angle"
+    center: Mapped[float | None]
+    info_pct: Mapped[float]
+    warning_pct: Mapped[float]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

@@ -425,6 +425,51 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/zone-settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Zone Settings
+		 * @description Zones of every screw point and metric: limits, centre, percentages and absolute lines.
+		 */
+		get: operations['list_zone_settings_api_zone_settings_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/zone-settings/{screw_point_id}/{metric}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Update Zone Setting
+		 * @description Set own zones for one screw point and metric. Takes effect on the next request and the
+		 *     next alarm evaluation; cached analysis results are dropped.
+		 */
+		put: operations['update_zone_setting_api_zone_settings__screw_point_id___metric__put'];
+		post?: never;
+		/**
+		 * Reset Zone Setting
+		 * @description Back to the defaults (torque: middle of the limits, angle: August median; 25 % / 60 %).
+		 */
+		delete: operations['reset_zone_setting_api_zone_settings__screw_point_id___metric__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -557,6 +602,8 @@ export interface components {
 			 * @description Deviating days in a row (null for older alarms).
 			 */
 			periods: number | null;
+			/** Zone */
+			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/** Details */
 			details: {
 				[key: string]: {
@@ -870,7 +917,8 @@ export interface components {
 			| 'alarm_not_found'
 			| 'alarm_already_resolved'
 			| 'channel_not_found'
-			| 'notification_failed';
+			| 'notification_failed'
+			| 'screw_point_not_found';
 		/** EvaluationOut */
 		EvaluationOut: {
 			/** Created */
@@ -978,9 +1026,15 @@ export interface components {
 			metric: 'torque' | 'angle' | 'rework';
 			/**
 			 * Severity
+			 * @description From the zones between the limits (torque/angle) or the rework rate. info = shown only, no alarm.
 			 * @enum {string}
 			 */
-			severity: 'warning' | 'critical';
+			severity: 'info' | 'warning' | 'critical';
+			/**
+			 * Zone
+			 * @description Torque/angle: zone of the level (or of median +- 3 s for spread).
+			 */
+			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/**
 			 * Params
 			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset.
@@ -1273,6 +1327,8 @@ export interface components {
 			 * @description Measurements with other limits (another screw program), left out of points.
 			 */
 			other_programs: components['schemas']['OtherProgram'][];
+			/** @description Zone lines for the chart; null without limits. */
+			zones: components['schemas']['ZoneLines'] | null;
 		};
 		/**
 		 * RejectedRowOut
@@ -1348,6 +1404,94 @@ export interface components {
 			 * @description Screw cases.
 			 */
 			n: number;
+		};
+		/**
+		 * ZoneLines
+		 * @description Absolute values of the zone lines (app/services/zones.py) for one screw point and metric.
+		 */
+		ZoneLines: {
+			/** Center */
+			center: number;
+			/**
+			 * Center Source
+			 * @enum {string}
+			 */
+			center_source: 'midpoint' | 'reference_median' | 'custom';
+			/** Info Pct */
+			info_pct: number;
+			/** Warning Pct */
+			warning_pct: number;
+			/** Info Low */
+			info_low: number;
+			/** Info High */
+			info_high: number;
+			/** Warning Low */
+			warning_low: number;
+			/** Warning High */
+			warning_high: number;
+			/** Limit Low */
+			limit_low: number;
+			/** Limit High */
+			limit_high: number;
+		};
+		/**
+		 * ZoneSettingOut
+		 * @description Zones of one screw point and metric, as used by the analysis (defaults or own setting).
+		 */
+		ZoneSettingOut: {
+			/** Center */
+			center: number;
+			/**
+			 * Center Source
+			 * @enum {string}
+			 */
+			center_source: 'midpoint' | 'reference_median' | 'custom';
+			/** Info Pct */
+			info_pct: number;
+			/** Warning Pct */
+			warning_pct: number;
+			/** Info Low */
+			info_low: number;
+			/** Info High */
+			info_high: number;
+			/** Warning Low */
+			warning_low: number;
+			/** Warning High */
+			warning_high: number;
+			/** Limit Low */
+			limit_low: number;
+			/** Limit High */
+			limit_high: number;
+			/** Screw Point Id */
+			screw_point_id: string;
+			/**
+			 * Metric
+			 * @enum {string}
+			 */
+			metric: 'torque' | 'angle';
+			/**
+			 * Custom
+			 * @description True if someone changed the defaults for this one.
+			 */
+			custom: boolean;
+			/**
+			 * Default Center
+			 * @description Centre without own setting (midpoint or August median).
+			 */
+			default_center: number;
+		};
+		/**
+		 * ZoneSettingUpdate
+		 * @description Own zone settings; center null = default centre. Percent of the way from the centre to the
+		 *     limit on each side: info from `info_pct`, warning from `warning_pct`, beyond the limit critical.
+		 */
+		ZoneSettingUpdate: {
+			/** Center */
+			center?: number | null;
+			/** Info Pct */
+			info_pct: number;
+			/** Warning Pct */
+			warning_pct: number;
 		};
 	};
 	responses: never;
@@ -2108,6 +2252,110 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_zone_settings_api_zone_settings_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ZoneSettingOut'][];
+				};
+			};
+		};
+	};
+	update_zone_setting_api_zone_settings__screw_point_id___metric__put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				screw_point_id: string;
+				metric: 'torque' | 'angle';
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ZoneSettingUpdate'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ZoneSettingOut'];
+				};
+			};
+			/** @description Schraubstelle nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	reset_zone_setting_api_zone_settings__screw_point_id___metric__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				screw_point_id: string;
+				metric: 'torque' | 'angle';
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Schraubstelle nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

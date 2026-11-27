@@ -53,7 +53,7 @@ PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf
 | M15 | Übrige Gestaltungsregeln der Design Guideline (Farben, Light Theme, kein Font-CDN zur Laufzeit, Lade-/Leer-/Fehlerzustände) | DG §2–§16 |
 | M16 | KI-Dokumentation, maximal eine Seite: Werkzeuge, wesentliche Prompts oder Nutzungskategorien, übernommene Vorschläge, menschliche Prüfung, veränderte oder verworfene Empfehlungen | K7; V21 |
 | M17 | **Management-Anforderung (T+5:00):** bei einem Alarm E-Mail verschicken; weitere Benachrichtigungskanäle (z. B. Slack, Teams) sollen später möglich sein. Vorerst nur E-Mail, so einfach wie möglich. Umgesetzt: Kanäle mit `type` + `config` (`/api/notification-channels`, Typ `email`), Versand nur bei neuen Alarmen, Auswertung automatisch nach jedem Import (Event von Rolle A), lokal Mailpit unter <http://localhost:8025> | mündlich, 27.11. (vom Team weitergegeben) |
-| M18 | **Management-Änderung (T+5:00):** „Die Produktion erhält inzwischen zu viele Einzelmeldungen. Ab sofort sind Alarmqualität, Priorisierung und verständliche Begründung wichtiger als die reine Anzahl erkannter Auffälligkeiten. Fachlich zusammengehörige Ereignisse sollen, soweit sinnvoll, gebündelt und nach Schweregrad priorisiert werden.“ Umgesetzt siehe Frage 13 (Bündeln je Station, Alarm erst ab 2 Tagen, Mail nur bei neu oder Eskalation, Mindest-Schweregrad je Kanal, Prioritätsreihenfolge, Mail mit Zusammenfassung zuerst) | MGMT |
+| M18 | **Management-Änderung (T+5:00):** „Die Produktion erhält inzwischen zu viele Einzelmeldungen. Ab sofort sind Alarmqualität, Priorisierung und verständliche Begründung wichtiger als die reine Anzahl erkannter Auffälligkeiten. Fachlich zusammengehörige Ereignisse sollen, soweit sinnvoll, gebündelt und nach Schweregrad priorisiert werden.“ Umgesetzt siehe Frage 13 (Bündeln je Station, kritisch sofort / Warnung erst ab 2 Tagen, Mail nur bei neu oder Eskalation, Mindest-Schweregrad je Kanal, Prioritätsreihenfolge, Mail mit Zusammenfassung zuerst) | MGMT |
 
 ### Soll (Empfehlungen)
 
@@ -298,7 +298,7 @@ Grenzwerte:
     %-Schwelle würde an der einen Stelle echte Drifts übersehen und an der anderen Fehlalarme
     auslösen.
     - Mindestfallzahl `min_n = 30` für Referenz, aktuellen Zeitraum und Gruppenvergleich.
-    - Mittelwertverschiebung: ab 1 s „warning", ab 2 s „critical".
+    - Mittelwertverschiebung: erkannt ab 1 s (oder Info-Zone); Schweregrad seit 27.11. aus den Zonen (unten), nicht mehr aus s.
     - Streuungszunahme bei gleichem Mittelwert: ab Faktor 1,5 „warning", ab 2 „critical".
     - Beginn einer Veränderung: der erste Tag bzw. die erste Woche der letzten ununterbrochenen
       Folge von Zeiträumen, die mindestens 1 s in dieselbe Richtung abweichen. Zeiträume mit weniger
@@ -306,6 +306,22 @@ Grenzwerte:
     - Prozesswerte: nur Erstversuche (Status 10) mit `plc_status=I` (siehe Frage 4).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
+    - **Schweregrad aus Zonen zwischen den Grenzwerten** (Team-Entscheidung 27.11.,
+      `backend/app/services/zones.py`): Min/Max der Zeile sind der Rahmen. Von einer Mittellinie
+      aus wird der Weg zur Grenze auf jeder Seite in Prozent geteilt: unter 25 % normal, ab 25 %
+      **Info** (erhöht/gesenkt, harmlos), ab 60 % **Warnung**, jenseits von Min/Max **kritisch**.
+      Mittellinie: Drehmoment = (Min + Max) / 2 (Grenzen liegen symmetrisch um das Sollmoment);
+      Winkel = August-Median (Winkelgrenzen sind ein breites Überwachungsfenster, z. B. 10–200°;
+      mit der Mitte der Grenzen wäre A-FS-7 dauerhaft „Warnung gesenkt“). Mitte und Prozente sind
+      je Schraubstelle und Messgröße einstellbar (`/api/zone-settings`, Oberfläche Rolle D).
+      Lage-Befund: an aufeinanderfolgenden Tagen ist der Tagesmittelwert ≥ 1 s auffällig **oder**
+      der Tagesmedian mindestens in der Info-Zone; Schweregrad = Zone des Medians (normal → Info).
+      Streuung: Schweregrad = schlechtere Zone von Median ± 3 s (wo 99,7 % der Werte liegen).
+      **Info erzeugt keinen Alarm und keine Mail**, ist nur Befund/Status. Einzelwerte jenseits
+      der Grenzen sind bereits NOK (Flag 01) und laufen über den Nacharbeits-Alarm; Zonen
+      überschreiben nie einen gelieferten Status. Hinweis A-FS-7 Winkel: Der August-Median 15,8°
+      stammt aus der Phase 17.–30.08. (drei Niveaus, Frage 9); die Info-Linie nach unten liegt
+      dadurch bei 14,3°. Bei Bedarf in der Oberfläche eine andere Mitte setzen.
     - **Betrachtungszeitraum:** Mittelwert und Streuung werden über die **laufende Folge
       auffälliger Tage** entschieden, nicht über den Durchschnitt aller neuen Daten (sonst
       verwässern viele normale Tage eine Veränderung der letzten Tage; Beispiel A-FS-23 Winkel:
@@ -317,9 +333,10 @@ Grenzwerte:
       (ein Ereignis), z. B. Nacharbeit an A-FS-21/22 und Winkel an A-FS-23 (M18, DG §12). Der
       Alarm enthält die Liste seiner Befunde (`findings`), wichtigste zuerst: Schweregrad, dann
       Anzahl Schraubstellen, dann Art (Nacharbeit vor Mittelwert vor Streuung). Die Überschrift
-      (`kind`, `metric`) ist der erste Befund. **Alarmqualität:** Ein Befund wird erst ab
-      **2 auffälligen Tagen in Folge** zum Alarm; ein einzelner Tag bleibt ein Befund in
-      `/api/findings`. **Priorisierung:** Die Alarmliste ist sortiert nach aktiv vor behoben,
+      (`kind`, `metric`) ist der erste Befund. **Alarmqualität:** Ein **kritischer** Befund wird
+      sofort am ersten auffälligen Tag zum Alarm (mit Mail); eine **Warnung** erst ab
+      **2 auffälligen Tagen in Folge**, bis dahin bleibt sie ein Befund in `/api/findings`
+      (Team-Entscheidung 27.11.: Wichtiges sofort, kleine Ausreißer ohne Lärm). **Priorisierung:** Die Alarmliste ist sortiert nach aktiv vor behoben,
       kritisch vor Warnung, mehr Schraubstellen, längere Dauer, neuer. **Meldungen:** Mail nur
       für neue Alarme und bei **Eskalation** Warnung → kritisch, nicht für unveränderte
       laufende Alarme; je Kanal `min_severity` („critical“ = nur kritische). Die Mail beginnt

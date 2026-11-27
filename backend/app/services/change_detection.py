@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from app.services.timeseries import Bucket, Stats
 
-Severity = Literal["warning", "critical"]
+Severity = Literal["info", "warning", "critical"]
 
 
 @dataclass
@@ -28,6 +28,7 @@ class ChangeFinding:
     metric: str
     severity: Severity
     params: dict[str, float | int | None] = field(default_factory=dict)
+    zone: str | None = None  # torque/angle: zone between the limits (services/zones.py)
 
 
 @dataclass
@@ -233,3 +234,29 @@ def detect_rework_increase(
         ),
         onset,
     )
+
+
+def estimate_level_onset(
+    buckets: Sequence[Bucket],
+    reference: Stats,
+    zone_direction: Callable[[float], int],
+    *,
+    min_effect_sd: float = 1.0,
+    min_bucket_n: int = 5,
+) -> Onset | None:
+    """Current run of days whose level deviates: the daily mean is at least `min_effect_sd`
+    reference standard deviations away, or the daily median lies at least in the info zone
+    (`zone_direction(median)` returns +1/-1, 0 for normal). Statistics finds real changes,
+    the zones find changes that matter for the tolerance."""
+
+    def direction(bucket: Bucket) -> int:
+        stats = bucket.stats
+        if stats.mean is None:
+            return 0
+        if reference.stddev and reference.mean is not None:
+            delta_sd = (stats.mean - reference.mean) / reference.stddev
+            if abs(delta_sd) >= min_effect_sd:
+                return 1 if delta_sd > 0 else -1
+        return zone_direction(stats.median)
+
+    return _trailing_run(buckets, direction, min_bucket_n)

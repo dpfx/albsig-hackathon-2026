@@ -26,8 +26,8 @@ from app.models import Alarm, NotificationChannel
 
 logger = logging.getLogger(__name__)
 
-SEVERITY = {"warning": "Warnung", "critical": "Kritisch"}
-SEVERITY_RANK = {"warning": 1, "critical": 2}
+SEVERITY = {"info": "Info", "warning": "Warnung", "critical": "Kritisch"}
+SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 KIND = {
     "mean_shift": "Mittelwertverschiebung",
     "spread_increase": "Streuungszunahme",

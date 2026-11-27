@@ -67,7 +67,8 @@ def test_findings_report_a_mean_shift_with_its_onset(client, db):
     assert len(findings) == 1
     finding = findings[0]
     assert (finding["kind"], finding["group"], finding["metric"]) == ("mean_shift", "A-FS-8", "angle")
-    assert finding["severity"] == "critical"
+    # Statistically clear (about 3 s), but far from the limits 10-200°: info (services/zones.py).
+    assert finding["severity"] == "info"
     assert finding["params"]["delta"] == 15
     assert finding["params"]["delta_sd"] == pytest.approx(15 / 5.085, abs=0.01)
     assert finding["params"]["reference_n"] == 30
