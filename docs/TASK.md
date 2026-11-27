@@ -169,6 +169,15 @@ Ausgewertet über die API, nach Import in die lokale Datenbank.
 - **W5** Winkel A-FS-8: Die Streuung war vom 29.08. (also schon in der Referenz) bis 04.09. 1,8- bis 3-fach erhöht und am 10.09. 1,8-fach, seit 11.09. normal (0,8- bis 1,2-fach). Median 47,5° (August) → 49,1°. Ein Streuungsalarm entstand und wurde wieder aufgelöst, weil der letzte Tag normal ist. Passt zu W3 und dazu, dass im August 23 von 61 Nacharbeitsfällen an A-FS-8 „Winkel zu hoch“ hatten. Ursache nicht bekannt.
 - **W6** 11 der 194 NIO-Erstversuche haben `angle_status 00` (im August hatten alle 612 eine 01).
 
+### Welle 2 (Beobachtung, 27.11., `Hackathon_Wave_2_Schraubstellen.xlsx`)
+
+- **W7** 25.160 Zeilen, `ingestion_batch = wave_02_2026_09_15_20`, 15.09. 00:12 bis 20.09. 23:48, 1.258 Produkte = 12.580 Schraubfälle. Import: 0 Duplikate, 0 abgelehnt. Wieder nur `plc_status` I und N; alle finalen Zeilen I/00/00.
+- **W8** FTTQ 97,66 % (Welle 1 98,70 %, August 97,87 %), Nacharbeit 2,34 %, finale NOK 0. **Das ist genau das Beispiel aus DG §8** („FTTQ 97,66 % · 1.258 Schraubfälle · 15.–20.09. · Referenz August: 97,87 %“). 97,66 % ergibt sich nur pro Schraubfall (12.580 Fälle); pro Produkt wären es 86,96 %. Die „1.258“ im Beispiel sind die Produkte (→ Frage 2).
+- **W9** **A-FS-21 und A-FS-22: Nacharbeit 8,43 % (106 / 1.258)**, August 2,90 %, Welle 1 1,74 %. Pro Tag: bis 16.09. 1–3 %, dann **17.09. 7,6 %, 18.09. 12,9 %, 19.09. 18,6 %**, 20.09. 12,9 % (n = 62, angebrochen). Gründe: alle NIO mit Drehmoment zu niedrig, 92 von 99 ohne Winkelwert, d. h. das Sollmoment wurde nicht erreicht. Alle Varianten betroffen (6–12 %). Einzelne Werkstückträger (224, 220, 228) 21–29 %, aber nur n = 17–36 je Träger: Hinweis, kein Beleg. Ursache nicht bekannt.
+- **W10** Die bisherigen Alarme (Mittelwert/Streuung der OK-Erstversuche) meldeten W9 **nicht**, weil NIO-Erstversuche dort bewusst nicht einfließen. Daraufhin Alarm auf die Nacharbeitsquote ergänzt (Frage 13): Alarm 3, kritisch, Station 120 (A-FS-21, A-FS-22), Beginn 17.09., 12,69 % (99 / 780) seit Beginn gegenüber 2,90 %, Faktor 4,4; Mail verschickt.
+- **W11** Wieder 1 Produkt an Station 120 mit anderem Programm (110–145 Nm, 15.09. 07:01); zusammen mit W4 jetzt 4 Produkte.
+- **W12** An den übrigen Schraubstellen ist die Nacharbeit gleich oder niedriger als im August (z. B. A-FS-7 0,79 %, A-FS-8 2,46 %, A-FS-23/24 0,95 %).
+
 ## Abgabe und Ablauf
 
 - **Zeitplan (K6):**
@@ -231,6 +240,7 @@ Blockierend für die Kennzahlen:
    - Getestet mit Handrechnungen aus dem Lernleitfaden (W001–W004: 25 %; 200-Aufgaben-Fallstudie:
      1 %) und der August-Referenz (20 / 29.260).
 2. **Nenner** von FTTQ und Nacharbeitsquote: alle Schraubfälle? Das Beispiel in DG §8 passt dazu.
+   **Beobachtung (W8):** Das DG-Beispiel ist Welle 2; FTTQ 97,66 % ergibt sich nur mit allen Schraubfällen als Nenner (pro Produkt 86,96 %). Der Nenner ist damit bestätigt. Offen für die Anzeige: Das Beispiel nennt als Fallzahl 1.258 (= Produkte), die API liefert n = 12.580 Schraubfälle. Welche Zahl die Oberfläche zeigt, ist noch zu entscheiden.
 3. **Prozessgruppe:** Welche Spalte ist gemeint: `station`, `station_plc` oder `description`? Die beiden letzten wechseln innerhalb einer Schraubstelle (B13).
 
 Wichtig für Analyse und Alarme:
@@ -303,6 +313,14 @@ Grenzwerte:
       Programmnummer; Ersatz ist der Satz Grenzwerte einer Zeile. Statistik und Alarme verwenden
       nur Messungen mit dem häufigsten Grenzwertsatz der Referenz. Andere Grenzwerte stehen in
       `other_programs` (Prozess-Zeitreihe, Alarmdetail), vgl. W4.
+    - **Alarm auf die Nacharbeitsquote** (`detect_rework_increase`, p-Karte, vgl. W10): Referenz =
+      Nacharbeitsquote der Schraubstelle im August (p0). Ein Tag ist auffällig, wenn seine Quote
+      über p0 + 3 · √(p0 (1 − p0) / n) liegt, er mindestens 30 Fälle und mindestens 3
+      Nacharbeitsfälle hat (ein einzelner Fall an einer Stelle ohne August-Nacharbeit ist kein
+      Alarm). Läuft und endet wie die anderen Alarme (letzter Tag mit ≥ 30 Fällen). Kritisch ab
+      dem 3-fachen der Referenzquote seit Beginn. Der Alarm nennt die Nacharbeitsgründe seit Beginn.
+      Einschränkung: Die möglichen Einflussfaktoren im Alarmdetail beziehen sich auf alle neuen
+      Daten, nicht nur auf den Zeitraum ab Beginn.
     - **Mögliche Einflussfaktoren** im Alarmdetail sind nur Fakten aus den Daten, keine Ursachen:
       Werte von `station_plc`, `description`, `product_variant` und `fixture_carrier` in den neuen
       Daten, die es in der Referenz nicht gab (vgl. B13). Die Ursache bleibt „nicht bestätigt“.

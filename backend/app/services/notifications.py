@@ -24,8 +24,24 @@ from app.models import Alarm, NotificationChannel
 logger = logging.getLogger(__name__)
 
 SEVERITY = {"warning": "Warnung", "critical": "Kritisch"}
-KIND = {"mean_shift": "Mittelwertverschiebung", "spread_increase": "Streuungszunahme"}
-METRIC = {"torque": ("Drehmoment", "Nm"), "angle": ("Winkel", "°")}
+KIND = {
+    "mean_shift": "Mittelwertverschiebung",
+    "spread_increase": "Streuungszunahme",
+    "rework_increase": "Anstieg",
+}
+METRIC = {"torque": ("Drehmoment", "Nm"), "angle": ("Winkel", "°"), "rework": ("Nacharbeitsquote", "%")}
+REASONS = {
+    "plc_nio": "NIO laut Steuerung",
+    "plc_unconfirmed": "kein OK der Steuerung",
+    "torque_low": "Drehmoment zu niedrig",
+    "torque_high": "Drehmoment zu hoch",
+    "torque_flag": "Drehmoment-Kennung ohne Grenzwertverletzung",
+    "angle_low": "Winkel zu niedrig",
+    "angle_high": "Winkel zu hoch",
+    "angle_flag": "Winkel-Kennung ohne Grenzwertverletzung",
+    "angle_no_value": "kein Winkelwert",
+    "unexplained": "ungeklärt",
+}
 
 
 def send_email(config: dict, subject: str, body: str) -> None:
@@ -51,6 +67,10 @@ def _number(value: float | None, digits: int = 2) -> str:
     return "–" if value is None else f"{value:.{digits}f}".replace(".", ",")
 
 
+def _percent(rate: float | None) -> str:
+    return "–" if rate is None else f"{_number(rate * 100)} %"
+
+
 def alarm_message(alarm: Alarm) -> tuple[str, str]:
     """(subject, body): observation with numbers, n and reference, then the interpretation."""
     metric, unit = METRIC[alarm.metric]
@@ -58,8 +78,9 @@ def alarm_message(alarm: Alarm) -> tuple[str, str]:
     subject = (
         f"[{SEVERITY[alarm.severity]}] {metric}: {KIND[alarm.kind]} an Station {alarm.station} ({points})"
     )
+    what = f"Anstieg der {metric}" if alarm.kind == "rework_increase" else f"{KIND[alarm.kind]} beim {metric}"
     lines = [
-        f"Alarm {alarm.id}: {KIND[alarm.kind]} beim {metric} an Station {alarm.station}.",
+        f"Alarm {alarm.id}: {what} an Station {alarm.station}.",
         f"Schweregrad: {SEVERITY[alarm.severity]}",
         f"Betroffene Schraubstellen: {points}",
     ]
@@ -70,7 +91,20 @@ def alarm_message(alarm: Alarm) -> tuple[str, str]:
     lines += ["", "Beobachtung (Referenz: August):"]
     for point in alarm.screw_point_ids:
         d = alarm.details.get(point, {})
-        if alarm.kind == "mean_shift":
+        if alarm.kind == "rework_increase":
+            lines.append(
+                f"- {point}: Nacharbeitsquote {_percent(d.get('current_rate'))} "
+                f"({d.get('current_events')} von {d.get('current_n')} seit Beginn), "
+                f"Referenz {_percent(d.get('reference_rate'))} "
+                f"({d.get('reference_events')} von {d.get('reference_n')})"
+            )
+            reasons = sorted(
+                ((key.removeprefix("reason_"), n) for key, n in d.items() if key.startswith("reason_")),
+                key=lambda item: -item[1],
+            )
+            if reasons:
+                lines.append("  Gründe der Nacharbeit: " + ", ".join(f"{REASONS.get(r, r)}: {n}" for r, n in reasons))
+        elif alarm.kind == "mean_shift":
             lines.append(
                 f"- {point}: Mittelwert {_number(d.get('current_mean'))} {unit} (n = {d.get('current_n')}), "
                 f"Referenz {_number(d.get('reference_mean'))} {unit} (n = {d.get('reference_n')}), "

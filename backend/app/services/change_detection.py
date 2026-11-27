@@ -10,10 +10,11 @@ A finding is an observation, never a confirmed cause (TASK.md K2). Findings are 
 (`kind` + `params`); the frontend builds the German sentence (backend/CLAUDE.md).
 """
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from app.services.timeseries import Bucket, Stats
 
@@ -22,7 +23,7 @@ Severity = Literal["warning", "critical"]
 
 @dataclass
 class ChangeFinding:
-    kind: Literal["mean_shift", "spread_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
     group: str
     metric: str
     severity: Severity
@@ -110,7 +111,12 @@ def detect_spread_increase(
     )
 
 
-def _trailing_run(buckets: Sequence[Bucket], direction: Callable[[Bucket], int], min_bucket_n: int) -> Onset | None:
+def _trailing_run(
+    buckets: Sequence[Any],
+    direction: Callable[[Any], int],
+    min_bucket_n: int,
+    cases: Callable[[Any], int] = lambda bucket: bucket.stats.n,
+) -> Onset | None:
     """The current run of periods that deviate in the same direction (+1/-1; 0 = normal).
 
     A period with fewer than `min_bucket_n` cases ends the run; at the end of the series such
@@ -118,13 +124,13 @@ def _trailing_run(buckets: Sequence[Bucket], direction: Callable[[Bucket], int],
     normal.
     """
     end = len(buckets) - 1
-    while end >= 0 and buckets[end].stats.n < min_bucket_n:
+    while end >= 0 and cases(buckets[end]) < min_bucket_n:
         end -= 1
     if end < 0 or direction(buckets[end]) == 0:
         return None
     trend = direction(buckets[end])
     start = end
-    while start > 0 and buckets[start - 1].stats.n >= min_bucket_n and direction(buckets[start - 1]) == trend:
+    while start > 0 and cases(buckets[start - 1]) >= min_bucket_n and direction(buckets[start - 1]) == trend:
         start -= 1
     return Onset(
         started=buckets[start].period_start,
@@ -163,3 +169,67 @@ def estimate_spread_onset(
         return 1 if stddev is not None and stddev / reference.stddev >= min_ratio else 0
 
     return _trailing_run(buckets, direction, min_bucket_n)
+
+
+@dataclass
+class RateBucket:
+    period_start: date
+    events: int  # e.g. reworked cases
+    n: int  # all cases
+
+
+def detect_rework_increase(
+    *,
+    group: str,
+    reference_events: int,
+    reference_n: int,
+    days: Sequence[RateBucket],
+    z: float = 3.0,
+    min_reference_n: int = 30,
+    min_day_n: int = 30,
+    min_day_events: int = 3,
+    critical_factor: float = 3.0,
+) -> tuple[ChangeFinding, Onset] | None:
+    """Rising rework rate of one screw point: a p-chart (Shewhart control chart for proportions).
+
+    A day deviates when its rate is above the upper control limit p0 + z * sqrt(p0 (1 - p0) / n)
+    (p0 = reference rate, n = cases of the day) and it has at least `min_day_events` reworked
+    cases, so a single case at a point without rework in August is no alarm. Days with fewer than
+    `min_day_n` cases are no evidence. Like the other findings it only counts while the latest day
+    still deviates. Critical from `critical_factor` times the reference rate since the onset.
+    All thresholds are team assumptions (TASK.md question 13).
+    """
+    if reference_n < min_reference_n:
+        return None
+    p0 = reference_events / reference_n
+
+    def direction(day: RateBucket) -> int:
+        limit = p0 + z * math.sqrt(p0 * (1 - p0) / day.n)
+        return 1 if day.events / day.n > limit and day.events >= min_day_events else 0
+
+    onset = _trailing_run(days, direction, min_day_n, cases=lambda day: day.n)
+    if onset is None:
+        return None
+    run = [d for d in days if onset.started <= d.period_start <= onset.detected and d.n >= min_day_n]
+    events, n = sum(d.events for d in run), sum(d.n for d in run)
+    rate = events / n
+    factor = rate / p0 if p0 else None
+    critical = factor is None or factor >= critical_factor
+    return (
+        ChangeFinding(
+            kind="rework_increase",
+            group=group,
+            metric="rework",
+            severity="critical" if critical else "warning",
+            params={
+                "reference_rate": p0,
+                "reference_events": reference_events,
+                "reference_n": reference_n,
+                "current_rate": rate,
+                "current_events": events,
+                "current_n": n,
+                "factor": factor,
+            },
+        ),
+        onset,
+    )

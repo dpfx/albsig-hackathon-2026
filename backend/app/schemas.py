@@ -216,13 +216,15 @@ class OnsetOut(BaseModel):
 class FindingOut(BaseModel):
     """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
 
-    kind: Literal["mean_shift", "spread_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
     group: str = Field(description="Screw point.")
-    metric: Literal["torque", "angle"]
+    metric: Literal["torque", "angle", "rework"]
     severity: Literal["warning", "critical"]
     params: dict[str, float | int | None] = Field(
         description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
-        "spread_increase: ratio, reference_stddev/_n, current_stddev/_n."
+        "spread_increase: ratio, reference_stddev/_n, current_stddev/_n. "
+        "rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since "
+        "the onset, factor, reason_<code> = reworked cases per reason since the onset."
     )
     onset: OnsetOut | None = Field(
         description="Current run of deviating days: estimated start and latest day; null if over."
@@ -272,16 +274,17 @@ class AlarmOut(OrmModel):
     """One persistent alarm: an ongoing change at one station, possibly several screw points."""
 
     id: int
-    kind: Literal["mean_shift", "spread_increase"]
-    metric: Literal["torque", "angle"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    metric: Literal["torque", "angle", "rework"]
     station: str
     direction: int = Field(description="+1 rising, -1 falling (spread increase: always +1).")
     severity: Literal["warning", "critical"]
     status: Literal["open", "acknowledged", "resolved"]
     screw_point_ids: list[str]
     details: dict[str, dict[str, float | int | None]] = Field(
-        description="Per screw point the observation: delta, delta_sd, reference_mean, "
-        "reference_n, current_mean, current_n (mean shift) or ratio, ... (spread increase)."
+        description="Per screw point the observation, same keys as the finding params: delta, "
+        "delta_sd, ... (mean shift), ratio, ... (spread increase), reference_rate, current_rate, "
+        "factor, reason_<code>, ... (rework increase)."
     )
     onset_started: date | None = Field(description="Production date the change began (estimated).")
     onset_detected: date | None = Field(description="Latest production date that still deviates.")
