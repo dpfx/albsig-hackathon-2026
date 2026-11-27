@@ -7,7 +7,13 @@ muss für 2, 3 oder mehr Versuche gleich funktionieren, ohne dass die CSV eine e
 oder -Zeile bräuchte.
 """
 
-from app.services.kpi import compare_group_rates, compute_quality_kpis, final_nok_reasons, is_final_nok
+from app.services.kpi import (
+    attempt_reasons,
+    compare_group_rates,
+    compute_quality_kpis,
+    is_final_nok,
+    rework_reasons,
+)
 
 
 def test_fttq_rework_and_final_nok_rate_from_lernleitfaden_mini_case_study():
@@ -45,46 +51,86 @@ def test_fttq_rework_and_final_nok_rate_match_august_reference():
     assert round(result.final_nok_rate * 100, 2) == 0.07
 
 
-def test_final_row_with_all_flags_ok_is_not_nok():
-    assert is_final_nok(plc_status="I", torque_status="00", angle_status="00") is False
+def row(plc="I", torque_status="00", angle_status="00", torque=100.0, angle=60.0):
+    """One status row of A-FS-21 (limits 85-115 Nm, 5-120°) with the given values."""
+    return {
+        "plc_status": plc,
+        "torque_status": torque_status,
+        "angle_status": angle_status,
+        "torque_actual_nm": torque,
+        "torque_min_nm": 85.0,
+        "torque_max_nm": 115.0,
+        "angle_actual_deg": angle,
+        "angle_min_deg": 5.0,
+        "angle_max_deg": 120.0,
+    }
 
 
-def test_final_row_with_angle_flag_is_nok():
-    # B9: plc_status I, torque_status 00, angle_status 01 (Winkel unter angle_min_deg).
-    assert is_final_nok(plc_status="I", torque_status="00", angle_status="01") is True
+def test_row_with_all_flags_ok_has_no_reason():
+    assert attempt_reasons(row()) == []
+    assert is_final_nok(row()) is False
 
 
-def test_final_row_with_torque_flag_is_nok():
-    assert is_final_nok(plc_status="I", torque_status="01", angle_status="00") is True
+def test_delivered_ok_status_is_not_overridden_by_values():
+    # Lernleitfaden 03: "Den gelieferten Qualitätsstatus nicht ungeprüft überschreiben."
+    # Wert außerhalb der Grenzen, aber Steuerung und Flags sagen OK -> kein NOK-Grund.
+    assert attempt_reasons(row(torque=120.0)) == []
 
 
-def test_final_row_with_plc_nio_is_nok():
-    # PLC-Legende (TASK.md Frage 4): N = NIO.
-    assert is_final_nok(plc_status="N", torque_status="00", angle_status="00") is True
+def test_angle_flag_below_the_minimum_is_angle_low():
+    # B9: plc_status I, angle_status 01, Winkel unter angle_min_deg.
+    assert attempt_reasons(row(angle_status="01", angle=3.0)) == ["angle_low"]
+
+
+def test_angle_flag_above_the_maximum_is_angle_high():
+    assert attempt_reasons(row(angle_status="01", angle=150.0)) == ["angle_high"]
+
+
+def test_angle_placeholder_is_angle_no_value():
+    # B11: 999,99° ist kein Messwert, sondern ein Platzhalter.
+    assert attempt_reasons(row(angle_status="01", angle=999.99)) == ["angle_no_value"]
+
+
+def test_torque_flag_below_the_minimum_is_torque_low():
+    assert attempt_reasons(row(torque_status="01", torque=0.2)) == ["torque_low"]
+
+
+def test_torque_flag_above_the_maximum_is_torque_high():
+    assert attempt_reasons(row(torque_status="01", torque=130.0)) == ["torque_high"]
+
+
+def test_flag_with_a_value_inside_the_limits_keeps_the_flag_as_reason():
+    # B10: torque_status/angle_status 01, obwohl der Wert innerhalb min-max liegt.
+    assert attempt_reasons(row(torque_status="01", angle_status="01")) == ["torque_flag", "angle_flag"]
+
+
+def test_typical_nio_first_attempt_has_all_its_reasons():
+    # Typischer August-Abbruch an Station 120: NIO, Drehmoment 0,2 Nm, Winkel-Platzhalter.
+    nio = row(plc="N", torque_status="01", angle_status="01", torque=0.2, angle=999.99)
+
+    assert attempt_reasons(nio) == ["plc_nio", "torque_low", "angle_no_value"]
 
 
 def test_reworked_final_row_is_ok():
-    # C = Nachgearbeitet: OK nach Nacharbeit (Team-Entscheidung 27.11.); die Nacharbeit selbst
-    # zählt über attempt_count.
-    assert final_nok_reasons(plc_status="C", torque_status="00", angle_status="00") == []
+    # C = Nachgearbeitet: OK nach Nacharbeit (Team-Entscheidung 27.11.).
+    assert attempt_reasons(row(plc="C")) == []
 
 
 def test_unconfirmed_plc_codes_count_as_nok():
-    # V = nicht übertragen, X = nicht benutzt, M = manuell: kein OK der Steuerung -> NOK mit Grund.
-    for code in ("V", "X", "M"):
-        assert final_nok_reasons(plc_status=code, torque_status="00", angle_status="00") == ["plc_unconfirmed"]
+    # V = nicht übertragen, X = nicht benutzt, M = manuell, oder ein unbekannter Code.
+    for code in ("V", "X", "M", "Q"):
+        assert attempt_reasons(row(plc=code)) == ["plc_unconfirmed"]
 
 
-def test_unknown_plc_code_counts_as_unconfirmed():
-    assert final_nok_reasons(plc_status="Q", torque_status="00", angle_status="00") == ["plc_unconfirmed"]
+def test_rework_reasons_come_from_the_first_attempt():
+    first = row(plc="N", torque_status="01", angle_status="01", torque=0.2, angle=999.99)
+
+    assert rework_reasons(first) == ["plc_nio", "torque_low", "angle_no_value"]
 
 
-def test_final_row_can_have_several_reasons():
-    assert final_nok_reasons(plc_status="N", torque_status="01", angle_status="01") == [
-        "plc_nio",
-        "torque",
-        "angle",
-    ]
+def test_rework_without_any_flag_on_the_first_attempt_is_unexplained():
+    # B8: 12 Nacharbeitsfälle mit Erstversuch I/00/00 - die Daten erklären den Grund nicht.
+    assert rework_reasons(row()) == ["unexplained"]
 
 
 def test_quality_kpis_are_undefined_for_zero_cases():

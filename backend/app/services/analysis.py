@@ -19,8 +19,10 @@ from app.services.kpi import (
     GroupComparison,
     QualityKpis,
     compare_group_rates,
+    REASON_COLUMNS,
+    attempt_reasons,
     compute_quality_kpis,
-    final_nok_reasons,
+    rework_reasons,
 )
 from app.services.change_detection import (
     ChangeFinding,
@@ -73,7 +75,8 @@ class Case:
     fixture_carrier: str
     station: str
     attempt_count: int
-    final_nok_reasons: list[str]
+    final_nok_reasons: list[str]  # empty = final result OK
+    rework_reasons: list[str]  # why the first attempt failed; empty if not reworked
 
     @property
     def final_nok(self) -> bool:
@@ -116,9 +119,7 @@ def load_cases(
             ScrewResult.fixture_carrier,
             ScrewResult.station,
             ScrewResult.attempt_count,
-            ScrewResult.plc_status,
-            ScrewResult.torque_status,
-            ScrewResult.angle_status,
+            *(getattr(ScrewResult, column) for column in REASON_COLUMNS),
         ),
         filters,
         batch,
@@ -131,11 +132,7 @@ def load_cases(
         if row["status"] == "10":
             first[key] = row
         else:
-            final[key] = final_nok_reasons(
-                plc_status=row["plc_status"],
-                torque_status=row["torque_status"],
-                angle_status=row["angle_status"],
-            )
+            final[key] = attempt_reasons(row)
     return [
         Case(
             product_id=row["product_id"],
@@ -146,17 +143,18 @@ def load_cases(
             station=row["station"],
             attempt_count=row["attempt_count"],
             final_nok_reasons=final[key],
+            rework_reasons=rework_reasons(row) if row["attempt_count"] > 1 else [],
         )
         for key, row in first.items()
         if key in final
     ]
 
 
-def nok_reason_counts(cases: Iterable[Case]) -> dict[str, int]:
-    """Cases per final-NOK reason. A case with several reasons counts once per reason."""
+def reason_counts(cases: Iterable[Case], which: Literal["final_nok_reasons", "rework_reasons"]) -> dict[str, int]:
+    """Cases per reason. A case with several reasons counts once per reason."""
     counts: dict[str, int] = defaultdict(int)
     for case in cases:
-        for reason in case.final_nok_reasons:
+        for reason in getattr(case, which):
             counts[reason] += 1
     return dict(sorted(counts.items()))
 

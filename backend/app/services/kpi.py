@@ -4,7 +4,7 @@ Definitions (docs/TASK.md "KPI-Definitionen" + "Offene Fragen" #1):
 - FTTQ = Status 10 mit attempt_count == 1 / alle Schraubfälle
 - Nacharbeitsquote = Status 10 mit attempt_count > 1 / alle Schraubfälle
 - Finale NOK-Rate = Schraubfälle, deren Status-00-Zeile (finales Ergebnis) eine Fehler-Kennung
-  trägt (siehe `final_nok_reasons`) / alle Schraubfälle. Team decision 27.11., not confirmed by the
+  trägt (siehe `attempt_reasons`) / alle Schraubfälle. Team decision 27.11., not confirmed by the
   organisers. Independent of attempt_count, so it works for 2, 3 or more attempts; computed on
   every API call from the delivered columns, nothing extra is stored.
 All three share the denominator "all considered Schraubfälle"; undefined (None), not 0, when
@@ -15,7 +15,9 @@ FTTQ and finale NOK can overlap: in August 19 of the 20 final-NOK cases have att
 NOK. We keep both definitions as given and report the overlap (docs/TASK.md, Offene Frage 7).
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass
@@ -31,28 +33,66 @@ class QualityKpis:
 PLC_OK = {"I", "C"}  # C: OK after rework (team decision 27.11.); the rework counts via attempt_count
 
 
-def final_nok_reasons(*, plc_status: str, torque_status: str, angle_status: str) -> list[str]:
-    """Why the final (status 00) row is NOK; empty list = OK (team decision 27.11.).
+ANGLE_PLACEHOLDER = 999.99  # no measured angle (TASK.md B11)
 
-    - "plc_nio": the PLC reports N (NIO)
-    - "plc_unconfirmed": the PLC reports no OK (V, X, M or an unknown code)
-    - "torque" / "angle": torque_status / angle_status is 01
-    A case can have several reasons.
+# Columns a status row needs for attempt_reasons (all of them are in screw_results).
+REASON_COLUMNS = (
+    "plc_status",
+    "torque_status",
+    "angle_status",
+    "torque_actual_nm",
+    "torque_min_nm",
+    "torque_max_nm",
+    "angle_actual_deg",
+    "angle_min_deg",
+    "angle_max_deg",
+)
+
+
+def _direction(value: float, low: float, high: float, prefix: str) -> str:
+    if value < low:
+        return f"{prefix}_low"
+    if value > high:
+        return f"{prefix}_high"
+    return f"{prefix}_flag"  # the flag says NOK although the value is inside the limits (B10)
+
+
+def attempt_reasons(row: Mapping[str, Any]) -> list[str]:
+    """Why a status row is not OK; empty list = OK (team decision 27.11.).
+
+    Whether the row is NOK comes from the delivered status only (PLC code and the two flags);
+    the values only say in which direction it failed. We never turn a delivered OK into NOK
+    (Lernleitfaden 03). Reasons, a row can have several:
+    - plc_nio: PLC N (NIO); plc_unconfirmed: no OK from the PLC (V, X, M or unknown code)
+    - torque_low / torque_high / torque_flag: torque_status 01 with the value below, above or
+      inside the limits
+    - angle_no_value (placeholder 999.99°) / angle_low / angle_high / angle_flag: same for the angle
     """
     reasons = []
-    if plc_status == "N":
+    if row["plc_status"] == "N":
         reasons.append("plc_nio")
-    elif plc_status not in PLC_OK:
+    elif row["plc_status"] not in PLC_OK:
         reasons.append("plc_unconfirmed")
-    if torque_status == "01":
-        reasons.append("torque")
-    if angle_status == "01":
-        reasons.append("angle")
+    if row["torque_status"] == "01":
+        reasons.append(_direction(row["torque_actual_nm"], row["torque_min_nm"], row["torque_max_nm"], "torque"))
+    if row["angle_status"] == "01":
+        if row["angle_actual_deg"] == ANGLE_PLACEHOLDER:
+            reasons.append("angle_no_value")
+        else:
+            reasons.append(_direction(row["angle_actual_deg"], row["angle_min_deg"], row["angle_max_deg"], "angle"))
     return reasons
 
 
-def is_final_nok(*, plc_status: str, torque_status: str, angle_status: str) -> bool:
-    return bool(final_nok_reasons(plc_status=plc_status, torque_status=torque_status, angle_status=angle_status))
+def is_final_nok(final_row: Mapping[str, Any]) -> bool:
+    return bool(attempt_reasons(final_row))
+
+
+def rework_reasons(first_row: Mapping[str, Any]) -> list[str]:
+    """Why a reworked case needed another attempt, read from its first attempt (status 10).
+
+    "unexplained" when the first attempt carries no NOK sign at all (B8).
+    """
+    return attempt_reasons(first_row) or ["unexplained"]
 
 
 def compute_quality_kpis(

@@ -101,6 +101,8 @@ class RejectedRowOut(OrmModel):
 
 # --- Analysis -------------------------------------------------------------------------------
 # Rates are fractions between 0 and 1 (the frontend formats them as %); null = undefined (n = 0).
+# REASONS (app/services/kpi.py attempt_reasons): plc_nio, plc_unconfirmed, torque_low,
+# torque_high, torque_flag, angle_low, angle_high, angle_flag, angle_no_value, unexplained.
 
 
 class KpiValues(BaseModel):
@@ -112,8 +114,12 @@ class KpiValues(BaseModel):
         "Team decision, not confirmed by the organisers."
     )
     final_nok_reasons: dict[str, int] = Field(
-        description="Final-NOK cases per reason: plc_nio (PLC N), plc_unconfirmed (V, X, M or "
-        "unknown code), torque, angle (status 01). A case with several reasons counts per reason."
+        description="Final-NOK cases per reason (see REASONS). A case with several reasons counts "
+        "once per reason."
+    )
+    rework_reasons: dict[str, int] = Field(
+        description="Reworked cases per reason of the failed first attempt (see REASONS), plus "
+        "'unexplained' when the first attempt carries no NOK sign."
     )
     period_from: datetime | None = Field(description="Earliest production time in the selection.")
     period_to: datetime | None = Field(description="Latest production time in the selection.")

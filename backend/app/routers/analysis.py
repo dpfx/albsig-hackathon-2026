@@ -38,7 +38,7 @@ from app.services.analysis import (
     load_cases,
     load_limits,
     load_measurements_by_point,
-    nok_reason_counts,
+    reason_counts,
     reference_filters,
 )
 from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
@@ -67,7 +67,8 @@ def kpi_values(cases: list[Case]) -> KpiValues:
         fttq=kpis.fttq,
         rework_rate=kpis.rework_rate,
         final_nok_rate=kpis.final_nok_rate,
-        final_nok_reasons=nok_reason_counts(cases),
+        final_nok_reasons=reason_counts(cases, "final_nok_reasons"),
+        rework_reasons=reason_counts(cases, "rework_reasons"),
         period_from=min(timestamps, default=None),
         period_to=max(timestamps, default=None),
     )
