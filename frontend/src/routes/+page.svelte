@@ -5,6 +5,7 @@
 	import AlarmList from '#lib/components/AlarmList.svelte';
 	import Chart from '#lib/components/Chart.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
+	import GroupTable from '#lib/components/GroupTable.svelte';
 	import KpiStrip from '#lib/components/KpiStrip.svelte';
 	import Legend from '#lib/components/Legend.svelte';
 	import { errorMessage } from '#lib/errors.ts';
@@ -173,6 +174,13 @@
 			angle: matches(angle.value),
 			alarms,
 			screwPoint,
+			scope: [
+				screwPoint ?? m.chart_scope_all(),
+				variant,
+				carrier && m.compare_carrier({ value: carrier })
+			]
+				.filter(Boolean)
+				.join(' · '),
 			referencePeriod,
 			visible,
 			selectedAlarmId
@@ -253,6 +261,16 @@
 	}
 
 	// --- Filters ----------------------------------------------------------------------------
+	/** A row of the comparison table sets (or clears) the filter of its dimension. */
+	function selectGroup(
+		by: 'screw_point_id' | 'product_variant' | 'fixture_carrier',
+		value: string | null
+	) {
+		if (by === 'screw_point_id') screwPoint = value;
+		else if (by === 'product_variant') variant = value;
+		else carrier = value;
+	}
+
 	const filtered = $derived(
 		screwPoint !== null || variant !== null || carrier !== null || granularity !== 'day'
 	);
@@ -302,50 +320,57 @@
 	{/if}
 
 	<div class="flex flex-1 gap-3 p-3">
-		<section class="flex min-w-0 flex-1 flex-col border border-line bg-surface">
-			<h1 class="sr-only">{m.nav_monitoring()}</h1>
-			<KpiStrip summary={kpiSummary.value} loading={kpiSummary.loading} />
+		<div class="flex min-w-0 flex-1 flex-col gap-3">
+			<section class="flex flex-1 flex-col border border-line bg-surface">
+				<h1 class="sr-only">{m.nav_monitoring()}</h1>
+				<KpiStrip summary={kpiSummary.value} loading={kpiSummary.loading} />
 
-			<div
-				class="relative flex-1"
-				style:min-height="{chartMinHeight}px"
-				bind:clientHeight={chartHeight}
-			>
-				{#if loading}
-					<div class="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-brand" role="status">
-						<span class="sr-only">{m.chart_loading()}</span>
-					</div>
-				{/if}
-
-				{#if chart && chart.layout.length}
-					<Chart
-						option={chart.option}
-						visibleRange={range}
-						label={m.chart_aria()}
-						{onzoom}
-						{onareaclick}
-					/>
-					<!-- Legend of each panel on its title line, right-aligned above the plot. -->
-					{#each chart.layout as { panel, top } (panel)}
-						<div class="absolute z-10" style:top="{top - 27}px" style:right="{CHART_RIGHT}px">
-							<Legend items={PANEL_LEGEND[panel]} bind:visible />
+				<div
+					class="relative flex-1"
+					style:min-height="{chartMinHeight}px"
+					bind:clientHeight={chartHeight}
+				>
+					{#if loading}
+						<div class="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-brand" role="status">
+							<span class="sr-only">{m.chart_loading()}</span>
 						</div>
-					{/each}
-				{/if}
+					{/if}
 
-				{#if options && !options.period}
-					{@render notice(m.chart_no_data(), null)}
-				{:else if failed}
-					{@render notice(m.chart_error(), {
-						label: m.chart_retry(),
-						action: () => (reloadKey += 1)
-					})}
-				{:else if empty}
-					{@render notice(m.chart_empty(), { label: m.filter_reset(), action: reset })}
-				{/if}
-			</div>
-		</section>
+					{#if chart && chart.layout.length}
+						<Chart
+							option={chart.option}
+							visibleRange={range}
+							label={m.chart_aria()}
+							{onzoom}
+							{onareaclick}
+						/>
+						<!-- Legend of each panel on its title line, right-aligned above the plot. -->
+						{#each chart.layout as { panel, top } (panel)}
+							<div class="absolute z-10" style:top="{top - 27}px" style:right="{CHART_RIGHT}px">
+								<Legend items={PANEL_LEGEND[panel]} bind:visible />
+							</div>
+						{/each}
+					{/if}
 
+					{#if options && !options.period}
+						{@render notice(m.chart_no_data(), null)}
+					{:else if failed}
+						{@render notice(m.chart_error(), {
+							label: m.chart_retry(),
+							action: () => (reloadKey += 1)
+						})}
+					{:else if empty}
+						{@render notice(m.chart_empty(), { label: m.filter_reset(), action: reset })}
+					{/if}
+				</div>
+			</section>
+
+			<GroupTable
+				filters={{ ...baseQuery, date_from: fromDay ?? undefined, date_to: toDay ?? undefined }}
+				{dataVersion}
+				onselect={selectGroup}
+			/>
+		</div>
 		<aside
 			class="sticky top-3 flex max-h-[calc(100dvh-4.25rem)] w-80 shrink-0 flex-col self-start border border-line bg-surface"
 			aria-labelledby="alarms-title"

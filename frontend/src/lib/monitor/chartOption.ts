@@ -52,6 +52,8 @@ export interface ChartInput {
 	angle: Process | undefined;
 	alarms: Alarm[];
 	screwPoint: string | null;
+	/** Selection shown in every panel title, e.g. "A-FS-21 · WT 230". */
+	scope: string;
 	referencePeriod: [number, number] | null;
 	visible: Visibility;
 	selectedAlarmId: number | null;
@@ -651,7 +653,7 @@ function refLine(value: number, color: string, text: string, position: string): 
 }
 
 function panelTitle(panel: PanelKey, input: ChartInput, gridTop: number): Obj {
-	const scope = input.screwPoint ?? m.chart_scope_all();
+	const scope = input.scope;
 	let title: string;
 	let detail = scope;
 	if (panel === 'quality') {
