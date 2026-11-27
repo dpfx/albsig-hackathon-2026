@@ -10,19 +10,36 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.db import DbSession
-from app.schemas import GroupComparisonOut, KpiPoint, KpiSummary, KpiValues
+from app.schemas import (
+    Band,
+    FindingOut,
+    GroupComparisonOut,
+    KpiPoint,
+    KpiSummary,
+    KpiValues,
+    Limits,
+    OnsetOut,
+    ProcessPoint,
+    ProcessTimeseries,
+    StatsOut,
+)
 from app.services.analysis import (
     REFERENCE_BATCH,
     Case,
     Filters,
+    UNITS,
     GroupBy,
+    Metric,
     RateMetric,
+    find_changes,
     group_rates,
     kpis_by_period,
     kpis_of,
     load_cases,
+    load_limits,
+    load_measurements_by_point,
 )
-from app.services.timeseries import Granularity
+from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
 
 router = APIRouter(tags=["analysis"])
 
@@ -104,3 +121,73 @@ def get_group_comparison(db: DbSession, filters: AnalysisFilters, by: GroupBy, m
     sufficient. `station` is one reading of "Prozessgruppe" (TASK.md question 3 is open).
     """
     return group_rates(load_cases(db, filters), by, metric)
+
+
+@router.get("/process/timeseries", response_model=ProcessTimeseries)
+def get_process_timeseries(
+    db: DbSession,
+    filters: AnalysisFilters,
+    screw_point_id: str,
+    metric: Metric,
+    granularity: Granularity = "day",
+    reference_from: date | None = None,
+    reference_to: date | None = None,
+):
+    """Torque or angle of one screw point per day/week, with limits and the August reference band.
+
+    Only first attempts without aborts count (placeholders such as 999.99° stay out, TASK.md B11).
+    """
+    filters.screw_point_id = screw_point_id
+    reference = descriptive_stats(
+        [
+            value
+            for _, value in load_measurements_by_point(
+                db, reference_filters(filters, reference_from, reference_to), metric, batch=REFERENCE_BATCH
+            ).get(screw_point_id, [])
+        ]
+    )
+    measurements = load_measurements_by_point(db, filters, metric).get(screw_point_id, [])
+    limits = load_limits(db, screw_point_id, metric)
+    band = (
+        Band(lower=reference.mean - 2 * reference.stddev, upper=reference.mean + 2 * reference.stddev)
+        if reference.stddev is not None
+        else None
+    )
+    return ProcessTimeseries(
+        screw_point_id=screw_point_id,
+        metric=metric,
+        unit=UNITS[metric],
+        limits=Limits(min=limits[0], max=limits[1]) if limits else None,
+        reference=StatsOut(**vars(reference)),
+        band=band,
+        points=[
+            ProcessPoint(period_start=b.period_start, **vars(b.stats))
+            for b in bucket_stats(measurements, granularity)
+        ],
+    )
+
+
+@router.get("/findings", response_model=list[FindingOut])
+def get_findings(
+    db: DbSession,
+    filters: AnalysisFilters,
+    reference_from: date | None = None,
+    reference_to: date | None = None,
+):
+    """Changes of torque/angle per screw point against the August reference, critical first.
+
+    Without date filters the current period is the new data (everything outside the reference).
+    Thresholds are team assumptions (TASK.md question 13). A finding is an observation, not a
+    confirmed cause.
+    """
+    return [
+        FindingOut(
+            kind=finding.kind,
+            group=finding.group,
+            metric=finding.metric,
+            severity=finding.severity,
+            params=finding.params,
+            onset=OnsetOut(**vars(onset)) if onset else None,
+        )
+        for finding, onset in find_changes(db, filters, reference_filters(filters, reference_from, reference_to))
+    ]

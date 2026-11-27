@@ -138,6 +138,61 @@ class GroupComparisonOut(BaseModel):
     groups: list[GroupRateOut]
 
 
+class StatsOut(BaseModel):
+    n: int
+    mean: float | None
+    median: float | None
+    stddev: float | None = Field(description="Sample standard deviation; null for n < 2.")
+
+
+class ProcessPoint(StatsOut):
+    period_start: date = Field(description="Calendar day, or the Monday of the ISO week.")
+
+
+class Limits(BaseModel):
+    min: float
+    max: float
+
+
+class Band(BaseModel):
+    lower: float
+    upper: float
+
+
+class ProcessTimeseries(BaseModel):
+    """Torque or angle of one screw point over time. Measurements: first attempts without aborts."""
+
+    screw_point_id: str
+    metric: Literal["torque", "angle"]
+    unit: str = Field(description="Nm or °")
+    limits: Limits | None = Field(description="Technical min/max of the screw point.")
+    reference: StatsOut = Field(description="August reference of this screw point.")
+    band: Band | None = Field(
+        description="Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s."
+    )
+    points: list[ProcessPoint]
+
+
+class OnsetOut(BaseModel):
+    started: date = Field(description="First day of the current deviating run (estimated start).")
+    detected: date = Field(description="Latest day of the run (when it was detected).")
+    periods: int
+
+
+class FindingOut(BaseModel):
+    """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
+
+    kind: Literal["mean_shift", "spread_increase"]
+    group: str = Field(description="Screw point.")
+    metric: Literal["torque", "angle"]
+    severity: Literal["warning", "critical"]
+    params: dict[str, float | int | None] = Field(
+        description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
+        "spread_increase: ratio, reference_stddev/_n, current_stddev/_n."
+    )
+    onset: OnsetOut | None = Field(description="Estimated start (mean shifts only).")
+
+
 # --- EXAMPLE --------------------------------------------------------------------------------
 
 

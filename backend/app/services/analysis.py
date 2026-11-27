@@ -22,7 +22,20 @@ from app.services.kpi import (
     compute_quality_kpis,
     is_final_nok,
 )
-from app.services.timeseries import Granularity, is_process_measurement, period_start
+from app.services.change_detection import (
+    ChangeFinding,
+    Onset,
+    detect_mean_shift,
+    detect_spread_increase,
+    estimate_onset,
+)
+from app.services.timeseries import (
+    Granularity,
+    bucket_stats,
+    descriptive_stats,
+    is_process_measurement,
+    period_start,
+)
 
 # Reference = the historical August delivery (TASK.md: "August ist die historische Referenz").
 # Whether the ramp-up should be left out is open (TASK.md question 9): callers can narrow it by date.
@@ -133,27 +146,81 @@ def kpis_of(cases: Iterable[Case]) -> QualityKpis:
     )
 
 
-def load_measurements(
+Metric = Literal["torque", "angle"]
+UNITS: dict[str, str] = {"torque": "Nm", "angle": "°"}
+
+
+def _value_columns(metric: Metric):
+    if metric == "torque":
+        return ScrewResult.torque_actual_nm, ScrewResult.torque_min_nm, ScrewResult.torque_max_nm
+    return ScrewResult.angle_actual_deg, ScrewResult.angle_min_deg, ScrewResult.angle_max_deg
+
+
+def load_measurements_by_point(
     db: Session,
     filters: Filters,
-    metric: str,
+    metric: Metric,
     *,
     batch: str | None = None,
     exclude_batch: str | None = None,
-) -> list[tuple[datetime, float]]:
-    """(timestamp, value) of the valid process measurements, metric "torque" or "angle"."""
-    column = ScrewResult.torque_actual_nm if metric == "torque" else ScrewResult.angle_actual_deg
+) -> dict[str, list[tuple[datetime, float]]]:
+    """Valid process measurements (see is_process_measurement) per screw point, as (time, value)."""
+    value, _, _ = _value_columns(metric)
     query = _filtered(
-        select(ScrewResult.production_timestamp, ScrewResult.status, ScrewResult.plc_status, column),
+        select(
+            ScrewResult.screw_point_id,
+            ScrewResult.production_timestamp,
+            ScrewResult.status,
+            ScrewResult.plc_status,
+            value,
+        ),
         filters,
         batch,
         exclude_batch,
     )
-    return [
-        (timestamp, value)
-        for timestamp, status, plc_status, value in db.execute(query)
-        if is_process_measurement(status=status, plc_status=plc_status)
-    ]
+    points: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
+    for point, timestamp, status, plc_status, measured in db.execute(query):
+        if is_process_measurement(status=status, plc_status=plc_status):
+            points[point].append((timestamp, measured))
+    return points
+
+
+def load_limits(db: Session, screw_point_id: str, metric: Metric) -> tuple[float, float] | None:
+    """Technical min/max of a screw point (constant per screw point in August, B12); latest row wins."""
+    _, low, high = _value_columns(metric)
+    row = db.execute(
+        select(low, high)
+        .where(ScrewResult.screw_point_id == screw_point_id)
+        .order_by(ScrewResult.production_timestamp.desc())
+        .limit(1)
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+def find_changes(
+    db: Session, filters: Filters, reference: Filters
+) -> list[tuple[ChangeFinding, Onset | None]]:
+    """Mean shifts and spread increases per screw point and metric against the reference.
+
+    Without a date filter the current period is everything outside the reference batch, i.e. the
+    new data waves. The onset is estimated from daily means (mean shifts only). Critical first.
+    """
+    exclude = REFERENCE_BATCH if filters.date_from is None and filters.date_to is None else None
+    results: list[tuple[ChangeFinding, Onset | None]] = []
+    for metric in ("torque", "angle"):
+        reference_points = load_measurements_by_point(db, reference, metric, batch=REFERENCE_BATCH)
+        current_points = load_measurements_by_point(db, filters, metric, exclude_batch=exclude)
+        for point, measurements in current_points.items():
+            ref = descriptive_stats([v for _, v in reference_points.get(point, [])])
+            cur = descriptive_stats([v for _, v in measurements])
+            shift = detect_mean_shift(group=point, metric=metric, reference=ref, current=cur)
+            if shift:
+                results.append((shift, estimate_onset(bucket_stats(measurements, "day"), ref)))
+            spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=cur)
+            if spread:
+                results.append((spread, None))
+    order = {"critical": 0, "warning": 1}
+    return sorted(results, key=lambda r: (order[r[0].severity], _natural_key(r[0].group), r[0].metric))
 
 
 GroupBy = Literal["screw_point_id", "product_variant", "fixture_carrier", "station"]

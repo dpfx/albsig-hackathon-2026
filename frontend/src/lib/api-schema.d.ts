@@ -155,6 +155,118 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/kpi': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Kpi
+		 * @description FTTQ, Nacharbeitsquote and finale NOK-Rate for the selection, with n, period and reference.
+		 *
+		 *     The reference is the August delivery with the same screw point/variant/carrier filters;
+		 *     `reference_from`/`reference_to` narrow it, e.g. to leave out the ramp-up (TASK.md question 9).
+		 */
+		get: operations['get_kpi_api_kpi_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/kpi/timeseries': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Kpi Timeseries
+		 * @description FTTQ, Nacharbeitsquote and finale NOK-Rate per calendar day or ISO week, with n.
+		 */
+		get: operations['get_kpi_timeseries_api_kpi_timeseries_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/kpi/groups': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Group Comparison
+		 * @description Compare groups by rate with n (screw point, variant, carrier, station).
+		 *
+		 *     The overall rate is weighted (all events / all cases). Groups with n < 30 are marked as not
+		 *     sufficient. `station` is one reading of "Prozessgruppe" (TASK.md question 3 is open).
+		 */
+		get: operations['get_group_comparison_api_kpi_groups_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/process/timeseries': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Process Timeseries
+		 * @description Torque or angle of one screw point per day/week, with limits and the August reference band.
+		 *
+		 *     Only first attempts without aborts count (placeholders such as 999.99° stay out, TASK.md B11).
+		 */
+		get: operations['get_process_timeseries_api_process_timeseries_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/findings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Findings
+		 * @description Changes of torque/angle per screw point against the August reference, critical first.
+		 *
+		 *     Without date filters the current period is the new data (everything outside the reference).
+		 *     Thresholds are team assumptions (TASK.md question 13). A finding is an observation, not a
+		 *     confirmed cause.
+		 */
+		get: operations['get_findings_api_findings_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -178,6 +290,13 @@ export interface components {
 			 * @description German fallback for Swagger and logs; not shown in the UI.
 			 */
 			message: string;
+		};
+		/** Band */
+		Band: {
+			/** Lower */
+			lower: number;
+			/** Upper */
+			upper: number;
 		};
 		/**
 		 * DataFileOut
@@ -233,6 +352,71 @@ export interface components {
 			mean: number | null;
 			/** Median */
 			median: number | null;
+		};
+		/**
+		 * FindingOut
+		 * @description An observation, not a confirmed cause. The frontend builds the sentence from kind + params.
+		 */
+		FindingOut: {
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'mean_shift' | 'spread_increase';
+			/**
+			 * Group
+			 * @description Screw point.
+			 */
+			group: string;
+			/**
+			 * Metric
+			 * @enum {string}
+			 */
+			metric: 'torque' | 'angle';
+			/**
+			 * Severity
+			 * @enum {string}
+			 */
+			severity: 'warning' | 'critical';
+			/**
+			 * Params
+			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n.
+			 */
+			params: {
+				[key: string]: number | null;
+			};
+			/** @description Estimated start (mean shifts only). */
+			onset: components['schemas']['OnsetOut'] | null;
+		};
+		/** GroupComparisonOut */
+		GroupComparisonOut: {
+			/** Events */
+			events: number;
+			/** N */
+			n: number;
+			/**
+			 * Rate
+			 * @description Weighted overall rate: all events / all cases.
+			 */
+			rate: number | null;
+			/** Groups */
+			groups: components['schemas']['GroupRateOut'][];
+		};
+		/** GroupRateOut */
+		GroupRateOut: {
+			/** Group */
+			group: string;
+			/** Events */
+			events: number;
+			/** N */
+			n: number;
+			/** Rate */
+			rate: number | null;
+			/**
+			 * Sufficient
+			 * @description n >= 30: enough cases for a comparison (team assumption).
+			 */
+			sufficient: boolean;
 		};
 		/** HTTPValidationError */
 		HTTPValidationError: {
@@ -290,6 +474,132 @@ export interface components {
 			 */
 			error: string | null;
 		};
+		/** KpiPoint */
+		KpiPoint: {
+			/**
+			 * Period Start
+			 * Format: date
+			 * @description Calendar day, or the Monday of the ISO week.
+			 */
+			period_start: string;
+			/** N */
+			n: number;
+			/** Fttq */
+			fttq: number | null;
+			/** Rework Rate */
+			rework_rate: number | null;
+			/** Final Nok Rate */
+			final_nok_rate: number | null;
+		};
+		/** KpiSummary */
+		KpiSummary: {
+			current: components['schemas']['KpiValues'];
+			/** @description Same filters except time, on the reference batch (August by default). */
+			reference: components['schemas']['KpiValues'];
+		};
+		/** KpiValues */
+		KpiValues: {
+			/**
+			 * N
+			 * @description Completed screw cases (product_id + screw_point_id).
+			 */
+			n: number;
+			/**
+			 * Fttq
+			 * @description First attempt OK (attempt_count = 1) / n.
+			 */
+			fttq: number | null;
+			/**
+			 * Rework Rate
+			 * @description Reworked (attempt_count > 1) / n.
+			 */
+			rework_rate: number | null;
+			/**
+			 * Final Nok Rate
+			 * @description Final row with any failure flag (plc_status N, torque/angle status 01) / n. Team decision, not confirmed by the organisers.
+			 */
+			final_nok_rate: number | null;
+			/**
+			 * Period From
+			 * @description Earliest production time in the selection.
+			 */
+			period_from: string | null;
+			/**
+			 * Period To
+			 * @description Latest production time in the selection.
+			 */
+			period_to: string | null;
+		};
+		/** Limits */
+		Limits: {
+			/** Min */
+			min: number;
+			/** Max */
+			max: number;
+		};
+		/** OnsetOut */
+		OnsetOut: {
+			/**
+			 * Started
+			 * Format: date
+			 * @description First day of the current deviating run (estimated start).
+			 */
+			started: string;
+			/**
+			 * Detected
+			 * Format: date
+			 * @description Latest day of the run (when it was detected).
+			 */
+			detected: string;
+			/** Periods */
+			periods: number;
+		};
+		/** ProcessPoint */
+		ProcessPoint: {
+			/** N */
+			n: number;
+			/** Mean */
+			mean: number | null;
+			/** Median */
+			median: number | null;
+			/**
+			 * Stddev
+			 * @description Sample standard deviation; null for n < 2.
+			 */
+			stddev: number | null;
+			/**
+			 * Period Start
+			 * Format: date
+			 * @description Calendar day, or the Monday of the ISO week.
+			 */
+			period_start: string;
+		};
+		/**
+		 * ProcessTimeseries
+		 * @description Torque or angle of one screw point over time. Measurements: first attempts without aborts.
+		 */
+		ProcessTimeseries: {
+			/** Screw Point Id */
+			screw_point_id: string;
+			/**
+			 * Metric
+			 * @enum {string}
+			 */
+			metric: 'torque' | 'angle';
+			/**
+			 * Unit
+			 * @description Nm or °
+			 */
+			unit: string;
+			/** @description Technical min/max of the screw point. */
+			limits: components['schemas']['Limits'] | null;
+			/** @description August reference of this screw point. */
+			reference: components['schemas']['StatsOut'];
+			/** @description Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s. */
+			band: components['schemas']['Band'] | null;
+			/** Points */
+			points: components['schemas']['ProcessPoint'][];
+		};
 		/**
 		 * RejectedRowOut
 		 * @description A row of an import that was not stored.
@@ -310,6 +620,20 @@ export interface components {
 			 * @description The row as delivered.
 			 */
 			raw_line: string;
+		};
+		/** StatsOut */
+		StatsOut: {
+			/** N */
+			n: number;
+			/** Mean */
+			mean: number | null;
+			/** Median */
+			median: number | null;
+			/**
+			 * Stddev
+			 * @description Sample standard deviation; null for n < 2.
+			 */
+			stddev: number | null;
 		};
 		/** ValidationError */
 		ValidationError: {
@@ -573,6 +897,192 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_kpi_api_kpi_get: {
+		parameters: {
+			query?: {
+				reference_from?: string | null;
+				reference_to?: string | null;
+				date_from?: string | null;
+				date_to?: string | null;
+				screw_point_id?: string | null;
+				product_variant?: string | null;
+				fixture_carrier?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KpiSummary'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_kpi_timeseries_api_kpi_timeseries_get: {
+		parameters: {
+			query?: {
+				granularity?: 'day' | 'week';
+				date_from?: string | null;
+				date_to?: string | null;
+				screw_point_id?: string | null;
+				product_variant?: string | null;
+				fixture_carrier?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['KpiPoint'][];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_group_comparison_api_kpi_groups_get: {
+		parameters: {
+			query: {
+				by: 'screw_point_id' | 'product_variant' | 'fixture_carrier' | 'station';
+				metric: 'fttq' | 'rework' | 'final_nok';
+				date_from?: string | null;
+				date_to?: string | null;
+				screw_point_id?: string | null;
+				product_variant?: string | null;
+				fixture_carrier?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GroupComparisonOut'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_process_timeseries_api_process_timeseries_get: {
+		parameters: {
+			query: {
+				screw_point_id: string;
+				metric: 'torque' | 'angle';
+				granularity?: 'day' | 'week';
+				reference_from?: string | null;
+				reference_to?: string | null;
+				date_from?: string | null;
+				date_to?: string | null;
+				product_variant?: string | null;
+				fixture_carrier?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProcessTimeseries'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_findings_api_findings_get: {
+		parameters: {
+			query?: {
+				reference_from?: string | null;
+				reference_to?: string | null;
+				date_from?: string | null;
+				date_to?: string | null;
+				screw_point_id?: string | null;
+				product_variant?: string | null;
+				fixture_carrier?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FindingOut'][];
 				};
 			};
 			/** @description Validation Error */
