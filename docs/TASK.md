@@ -97,7 +97,7 @@ August (03.08.–31.08.2026) ist die historische Referenz: 2.926 Produkte, 29.26
 | `ingestion_batch` | nur `historical_2026_08` |
 | `product_id` | `PRODUCT-000001` … `PRODUCT-002926`; Reihenfolge ≠ Zeitreihenfolge |
 | `product_variant` | 37 Werte (Muster `FS-######-###`), je Produkt konstant |
-| `fixture_carrier` | 36 Werte 202–238 (228 fehlt), je Produkt konstant |
+| `fixture_carrier` | 36 Werte 202–238 (228 fehlt), je Produkt konstant (nicht garantiert, s. Frage 14) |
 | `screw_point_id` / `position_number` | 10 Schraubstellen, Nummer = Positionsnummer |
 | `sequence_number` | Status 10 → 1, Status 00 → 2; bei 3 Produkten 3/4 (`PRODUCT-001339`, `-002492`, `-002745`) |
 | `station` | 50, 60, 80, 120; konstant je Schraubstelle |
@@ -207,7 +207,9 @@ Grenzwerte:
 
 Produktkontext (nachgetragen beim Import, 27.11.):
 
-14. Kann ein Produkt mehrere Werkstückträger, Varianten oder Zeitstempel haben? **Beobachtung:** Im August hat jedes Produkt genau einen Wert je Spalte. Der Import weist abweichende Zeilen deshalb derzeit als `product_mismatch` ab. Lockern geht ohne Schemaänderung: `PRODUCT_COLUMNS` anpassen und die Datei erneut importieren.
+14. Kann ein Produkt mehrere Werkstückträger, Varianten oder Zeitstempel haben? **Beobachtung:** Im August hat jedes Produkt genau einen Wert je Spalte.
+    **Antwort der Organisatoren (27.11.), Werkstückträger:** Ein Werkstückträger kann jedes Produkt aufnehmen; dass ein Produkt immer auf demselben Werkstückträger liegt, ist nicht gegeben. → Der Import akzeptiert abweichende Werkstückträger. Vergleiche nach Werkstückträger immer je Zeile (z. B. FTTQ je Werkstückträger aus den Status-10-Zeilen), nie „der Werkstückträger des Produkts“.
+    **Varianten und Zeitstempel: weiterhin offen.** Der Import weist Abweichungen dort als `product_mismatch` ab. Lockern geht ohne Schemaänderung: `PRODUCT_COLUMNS` anpassen und die Datei erneut importieren.
 
 ## Plan (Vorschlag)
 
