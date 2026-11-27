@@ -40,6 +40,18 @@ class ImportRun(Base):
     rejected: Mapped[int] = mapped_column(default=0)
 
 
+class ImportRejectedRow(Base):
+    """A CSV row that was not stored, with the reason as a stable code (the frontend translates it)."""
+
+    __tablename__ = "import_rejected_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_run_id: Mapped[int] = mapped_column(ForeignKey("import_runs.id"), index=True)
+    source_line: Mapped[int]  # line number in the imported file (line 1 is the header)
+    reason: Mapped[str]  # e.g. "duplicate_conflict"
+    raw_line: Mapped[str]  # the row as delivered (its values joined with ";")
+
+
 class ScrewResult(Base):
     """One CSV row: the first attempt (status "10") or the final result ("00") of one screw case.
 
