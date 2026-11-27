@@ -145,3 +145,22 @@ def test_process_timeseries_of_a_screw_point_without_data_is_empty(client, db):
     body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-99", "metric": "torque"}).json()
 
     assert (body["limits"], body["points"], body["other_programs"]) == (None, [], [])
+
+
+def test_a_recent_shift_is_not_diluted_by_many_normal_days(client, db):
+    # Wie A-FS-23 (Winkel) in Welle 1+2: über alle neuen Tage gemittelt unter 1 s, an den letzten
+    # Tagen darüber. Entschieden wird über die laufende Folge auffälliger Tage, nicht über den
+    # Durchschnitt seit Beginn der neuen Daten.
+    add_reference(db)  # mean 45, s ~ 5.085
+    for day in range(1, 13):  # 12 normal days
+        for i in range(10):
+            add_case(db, product_id=f"N{day}-{i}", timestamp=datetime(2026, 9, day, 8, i), angle=40.0 if i % 2 else 50.0, batch="wave_1")
+    for day in range(13, 16):  # 3 days +7° (about 1.4 s)
+        for i in range(10):
+            add_case(db, product_id=f"S{day}-{i}", timestamp=datetime(2026, 9, day, 8, i), angle=47.0 if i % 2 else 57.0, batch="wave_1")
+
+    [finding] = [f for f in client.get("/api/findings").json() if f["kind"] == "mean_shift"]
+
+    assert finding["onset"] == {"started": "2026-09-13", "detected": "2026-09-15", "periods": 3}
+    assert finding["params"]["current_n"] == 30  # only the deviating days
+    assert finding["params"]["current_mean"] == 52
