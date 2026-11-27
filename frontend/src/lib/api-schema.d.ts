@@ -322,7 +322,9 @@ export interface paths {
 		};
 		/**
 		 * List Alarms
-		 * @description Alarms: active first, then critical first, newest first. Optional filter by status/severity.
+		 * @description Alarms in priority order (management change T+5:00): active before resolved, critical
+		 *     before warning, more affected screw points first, longer lasting first, newest first.
+		 *     Optional filter by status/severity.
 		 */
 		get: operations['list_alarms_api_alarms_get'];
 		put?: never;
@@ -502,6 +504,11 @@ export interface components {
 			 */
 			cause: 'not_confirmed';
 			/**
+			 * Findings
+			 * @description All bundled findings, most important first.
+			 */
+			findings: components['schemas']['AlarmFindingOut'][];
+			/**
 			 * Influences
 			 * @description Possible influences: facts from the data, not causes (e.g. master-data change).
 			 */
@@ -511,6 +518,51 @@ export interface components {
 			 * @description New measurements of these screw points with other limits than the reference (another screw program); they are not part of the comparison.
 			 */
 			other_programs: components['schemas']['AlarmOtherProgram'][];
+			/**
+			 * Duration Days
+			 * @description Days from the estimated start to the latest deviating day, inclusive.
+			 */
+			readonly duration_days: number | null;
+		};
+		/**
+		 * AlarmFindingOut
+		 * @description One finding bundled into an alarm (same kind, metric and direction at the station).
+		 */
+		AlarmFindingOut: {
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			/**
+			 * Metric
+			 * @enum {string}
+			 */
+			metric: 'torque' | 'angle' | 'rework';
+			/** Direction */
+			direction: number;
+			/**
+			 * Severity
+			 * @enum {string}
+			 */
+			severity: 'warning' | 'critical';
+			/** Screw Point Ids */
+			screw_point_ids: string[];
+			/** Onset Started */
+			onset_started: string | null;
+			/** Onset Detected */
+			onset_detected: string | null;
+			/**
+			 * Periods
+			 * @description Deviating days in a row (null for older alarms).
+			 */
+			periods: number | null;
+			/** Details */
+			details: {
+				[key: string]: {
+					[key: string]: number | null;
+				};
+			};
 		};
 		/** AlarmOtherProgram */
 		AlarmOtherProgram: {
@@ -539,7 +591,9 @@ export interface components {
 		};
 		/**
 		 * AlarmOut
-		 * @description One persistent alarm: an ongoing change at one station, possibly several screw points.
+		 * @description One persistent alarm = one event at one station: all its ongoing findings, bundled
+		 *     (management change T+5:00). kind/metric/direction/details describe the headline finding
+		 *     (the most important one, first in `findings`).
 		 */
 		AlarmOut: {
 			/** Id */
@@ -614,6 +668,16 @@ export interface components {
 			 * @constant
 			 */
 			cause: 'not_confirmed';
+			/**
+			 * Findings
+			 * @description All bundled findings, most important first.
+			 */
+			findings: components['schemas']['AlarmFindingOut'][];
+			/**
+			 * Duration Days
+			 * @description Days from the estimated start to the latest deviating day, inclusive.
+			 */
+			readonly duration_days: number | null;
 		};
 		/** AlarmUpdate */
 		AlarmUpdate: {
@@ -691,6 +755,13 @@ export interface components {
 			 * @default true
 			 */
 			enabled: boolean;
+			/**
+			 * Min Severity
+			 * @description Send only alarms of at least this severity.
+			 * @default warning
+			 * @enum {string}
+			 */
+			min_severity: 'warning' | 'critical';
 			config: components['schemas']['EmailConfig'];
 		};
 		/** ChannelOut */
@@ -706,6 +777,11 @@ export interface components {
 			type: 'email';
 			/** Enabled */
 			enabled: boolean;
+			/**
+			 * Min Severity
+			 * @enum {string}
+			 */
+			min_severity: 'warning' | 'critical';
 			config: components['schemas']['EmailConfigOut'];
 			/**
 			 * Created At
@@ -808,6 +884,11 @@ export interface components {
 			 * @description Open or acknowledged alarms after this evaluation.
 			 */
 			active: number;
+			/**
+			 * Escalated
+			 * @description Ongoing alarms that rose from warning to critical.
+			 */
+			escalated: number;
 			/**
 			 * Notifications Sent
 			 * @description Messages sent for new alarms (all channels).

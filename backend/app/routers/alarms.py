@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter
-from sqlalchemy import case, select
+from sqlalchemy import case, func, select
 
 from app.db import DbSession
 from app.errors import api_error
@@ -33,10 +33,14 @@ def evaluate(db: DbSession, reference_from: date | None = None, reference_to: da
 
 @router.get("", response_model=list[AlarmOut])
 def list_alarms(db: DbSession, status: str | None = None, severity: str | None = None):
-    """Alarms: active first, then critical first, newest first. Optional filter by status/severity."""
+    """Alarms in priority order (management change T+5:00): active before resolved, critical
+    before warning, more affected screw points first, longer lasting first, newest first.
+    Optional filter by status/severity."""
     query = select(Alarm).order_by(
         case((Alarm.status == "resolved", 1), else_=0),
         case((Alarm.severity == "critical", 0), else_=1),
+        func.json_array_length(Alarm.screw_point_ids).desc(),
+        (Alarm.onset_detected - Alarm.onset_started).desc().nulls_last(),
         Alarm.detected_at.desc(),
         Alarm.id.desc(),
     )

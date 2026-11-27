@@ -17,6 +17,7 @@ keine Vorgabe von nemetris. Lücken stehen unter „Offene Fragen“ und werden 
 | 07 | `nemetris/07_Datenbeschreibung.md` | ohne Datum |
 | DG | `DESIGN_GUIDELINE_Studenten_V1_1.md` | Version 1.1, „verbindliche Gestaltungsleitplanken“ (identisch mit der Kopie in `nemetris/`) |
 | CSV | `data/Hackathon_Schraubstellen.csv` (im Backend-Container `/data/…`) | 9,3 MB, 58.520 Datenzeilen; in K9 als `historical_august.csv` angekündigt |
+| MGMT | `data/05_Management_Changes.md` (Management-Änderung, „intern bis zur Ausgabe bei T+5:00“) | 27.11.2026 |
 | PLC | Legende „PLC-Status: Beschreibung“ (Bildschirmfoto, von Robin ins Team gebracht) | 27.11.2026 |
 
 PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf im Team weitergeben.
@@ -52,6 +53,7 @@ PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf
 | M15 | Übrige Gestaltungsregeln der Design Guideline (Farben, Light Theme, kein Font-CDN zur Laufzeit, Lade-/Leer-/Fehlerzustände) | DG §2–§16 |
 | M16 | KI-Dokumentation, maximal eine Seite: Werkzeuge, wesentliche Prompts oder Nutzungskategorien, übernommene Vorschläge, menschliche Prüfung, veränderte oder verworfene Empfehlungen | K7; V21 |
 | M17 | **Management-Anforderung (T+5:00):** bei einem Alarm E-Mail verschicken; weitere Benachrichtigungskanäle (z. B. Slack, Teams) sollen später möglich sein. Vorerst nur E-Mail, so einfach wie möglich. Umgesetzt: Kanäle mit `type` + `config` (`/api/notification-channels`, Typ `email`), Versand nur bei neuen Alarmen, Auswertung automatisch nach jedem Import (Event von Rolle A), lokal Mailpit unter <http://localhost:8025> | mündlich, 27.11. (vom Team weitergegeben) |
+| M18 | **Management-Änderung (T+5:00):** „Die Produktion erhält inzwischen zu viele Einzelmeldungen. Ab sofort sind Alarmqualität, Priorisierung und verständliche Begründung wichtiger als die reine Anzahl erkannter Auffälligkeiten. Fachlich zusammengehörige Ereignisse sollen, soweit sinnvoll, gebündelt und nach Schweregrad priorisiert werden.“ Umgesetzt siehe Frage 13 (Bündeln je Station, Alarm erst ab 2 Tagen, Mail nur bei neu oder Eskalation, Mindest-Schweregrad je Kanal, Prioritätsreihenfolge, Mail mit Zusammenfassung zuerst) | MGMT |
 
 ### Soll (Empfehlungen)
 
@@ -300,11 +302,20 @@ Grenzwerte:
     - Prozesswerte: nur Erstversuche (Status 10) mit `plc_status=I` (siehe Frage 4).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
-    - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`, z. B.
-      nach jeder Datenwelle): Befunde gleicher Art, Messgröße und Richtung an derselben Station
-      werden **ein** Alarm mit der Liste der betroffenen Schraubstellen (DG §12 „zusammengehörige
-      Ereignisse zusammenfassen“, z. B. A-FS-23 + A-FS-24). Ein Alarm, der weiter besteht, wird
-      aktualisiert, nicht neu erzeugt. Status: `open` → `acknowledged` (von einem Menschen
+    - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`,
+      automatisch nach jedem Import): **Alle laufenden Befunde einer Station sind ein Alarm**
+      (ein Ereignis), z. B. Nacharbeit an A-FS-21/22 und Winkel an A-FS-23 (M18, DG §12). Der
+      Alarm enthält die Liste seiner Befunde (`findings`), wichtigste zuerst: Schweregrad, dann
+      Anzahl Schraubstellen, dann Art (Nacharbeit vor Mittelwert vor Streuung). Die Überschrift
+      (`kind`, `metric`) ist der erste Befund. **Alarmqualität:** Ein Befund wird erst ab
+      **2 auffälligen Tagen in Folge** zum Alarm; ein einzelner Tag bleibt ein Befund in
+      `/api/findings`. **Priorisierung:** Die Alarmliste ist sortiert nach aktiv vor behoben,
+      kritisch vor Warnung, mehr Schraubstellen, längere Dauer, neuer. **Meldungen:** Mail nur
+      für neue Alarme und bei **Eskalation** Warnung → kritisch, nicht für unveränderte
+      laufende Alarme; je Kanal `min_severity` („critical“ = nur kritische). Die Mail beginnt
+      mit Schweregrad und Zusammenfassung, dann je Befund Was, Wo, Seit wann, Wie stark (mit
+      Referenz und n) und bei Nacharbeit die Gründe, zuletzt die Interpretation. Ein Alarm, der
+      weiter besteht, wird aktualisiert, nicht neu erzeugt. Status: `open` → `acknowledged` (von einem Menschen
       quittiert) → `resolved` (automatisch beim Auswerten, sobald die Bedingung nicht mehr
       erfüllt ist: Der letzte Tag mit mindestens 5 Fällen weicht nicht mehr um 1 s ab bzw. streut
       nicht mehr mindestens 1,5-mal so stark wie die Referenz). Kommt das Problem zurück, entsteht
