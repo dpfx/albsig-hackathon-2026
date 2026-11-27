@@ -19,5 +19,8 @@ data/*
 # The nemetris slide deck is marked "vertraulich" (confidential)
 *.pdf
 
+# Organiser material from the kickoff (task, data description); the team shares it outside git
+nemetris/
+
 .DS_Store
 Thumbs.db

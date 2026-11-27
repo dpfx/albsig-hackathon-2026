@@ -1,0 +1,239 @@
+# Aufgabe: gemeinsames Verständnis des Teams
+
+Stand: 27.11.2026, erstellt mit `/kickoff`. Gilt vor der eigenen Lektüre der Dokumente.
+Änderungen im Laufe des Tages (Antworten der Organisatoren, Management-Anforderung) hier nachtragen.
+
+Alle Aussagen mit Quelle. **Beobachtung** = aus den Daten gezählt (read-only, nichts importiert),
+keine Vorgabe von nemetris. Lücken stehen unter „Offene Fragen“ und werden nicht durch Annahmen gefüllt.
+
+## Quellen
+
+| Kürzel | Datei | Version / Datum |
+|---|---|---|
+| K1–K9 | `nemetris/01_Studenten_Kickoff.pdf` (Folien 1–9) | 26.11.2026 (PDF-Metadaten) |
+| V1–V23 | `Firmenvorstellung_nemetris_und_Hackathon-Aufgabe (1).pdf` (Vorab-Präsentation) | Oktober 2026, „vertraulich“; Folie 17 trägt die aufgedruckte Seitenzahl 5 |
+| 03 | `nemetris/03_Studenten_Initialbriefing.md` | ohne Datum |
+| 04 | `nemetris/04_Finale_Hackathon_Aufgabe.md` | ohne Datum |
+| 07 | `nemetris/07_Datenbeschreibung.md` | ohne Datum |
+| DG | `DESIGN_GUIDELINE_Studenten_V1_1.md` | Version 1.1, „verbindliche Gestaltungsleitplanken“ (identisch mit der Kopie in `nemetris/`) |
+| CSV | `data/Hackathon_Schraubstellen.csv` (im Backend-Container `/data/…`) | 9,3 MB, 58.520 Datenzeilen; in K9 als `historical_august.csv` angekündigt |
+
+PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf im Team weitergeben.
+
+## Abweichungen zwischen den Dokumenten
+
+- Dateiname: K9 nennt `historical_august.csv`, geliefert wurde `Hackathon_Schraubstellen.csv`.
+- K3: „Bei erfolgreicher Erstverschraubung sind beide Statuszeilen identisch.“ **Beobachtung:** identisch bis auf `sequence_number` (Status 10 → 1, Status 00 → 2).
+- „Prozessgruppen“ kommt in 04 und K2 vor, ist in 07 aber nicht definiert (→ Offene Frage 3).
+- Teamgröße: 03 „zwei Teams mit jeweils sechs“, K1 „3 Teams · je 4“, V14 „2–3 Teams mit jeweils 4–6“.
+
+## Anforderungen
+
+### Muss
+
+| # | Anforderung | Quelle |
+|---|---|---|
+| M1 | Historische Daten persistent importieren und validieren | 04; K5 Nr. 1 |
+| M2 | Drei Datenwellen inkrementell übernehmen | 04; K5 Nr. 2; K6 |
+| M3 | Doppelimporte kontrolliert verhindern oder behandeln („ohne unkontrollierte Duplikate“) | 04; K5 Nr. 3 |
+| M4 | FTTQ, Nacharbeit, NOK und Fallzahlen korrekt berechnen | 04; K5 Nr. 4 |
+| M5 | Drehmoment und Drehwinkel (zeitlich) analysieren | 04; K5 Nr. 5 |
+| M6 | Schraubstellen, Prozessgruppen, Varianten und Werkstückträger vergleichen; zeitliche Verläufe vergleichen; Varianten und Werkstückträger „als möglichen Kontext untersuchen“ | 04; K5 Nr. 6–7 |
+| M7 | Veränderungen / Auffälligkeiten gegenüber einer Referenz erkennen | 04; K5 Nr. 8 |
+| M8 | Persistente Alarme mit Kontext, Schweregrad, Referenz, Fallzahl und Begründung | 04; K5 Nr. 9 |
+| M9 | Datenbank → Python → API → Web-Oberfläche integriert demonstrieren | 04; K5 Nr. 10 |
+| M10 | Echte persistente Datenbank, Python-Backend, HTTP/JSON, dokumentierte Schnittstelle, eigene Web-Oberfläche | 04; K4 „Verbindlich“; V20 |
+| M11 | „Fachlogik darf nicht ausschließlich im Frontend liegen. Eine Datenbank darf nicht durch direktes CSV-Rendering ersetzt werden.“ | V19 |
+| M12 | Kennzahlen mit Bezeichnung, Wert, Einheit, Zeitraum, Bezugsrahmen, Fallzahl, ggf. Referenz | DG §8 |
+| M13 | Diagramme: Titel, Achsen, Einheit, Zeitraum, Legende, Fallzahl; „Jedes Diagramm muss eine konkrete fachliche Frage beantworten.“ | DG §10 |
+| M14 | Alarmübersicht (Titel, Schweregrad, Status, Erkennungszeitpunkt, Kontext, Kennzahl) und Alarmdetail (Beginn, Schraubstelle/Gruppe, aktuelle Kennzahl, Referenzwert, Fallzahl, Begründung, mögliche Einflussfaktoren, Beobachtung vs. Interpretation) | DG §12 |
+| M15 | Übrige Gestaltungsregeln der Design Guideline (Farben, Light Theme, kein Font-CDN zur Laufzeit, Lade-/Leer-/Fehlerzustände) | DG §2–§16 |
+| M16 | KI-Dokumentation, maximal eine Seite: Werkzeuge, wesentliche Prompts oder Nutzungskategorien, übernommene Vorschläge, menschliche Prüfung, veränderte oder verworfene Empfehlungen | K7; V21 |
+
+### Soll (Empfehlungen)
+
+- Fragen aus K2 beantworten: Entwicklung von FTTQ, Nacharbeitsquote, NOK-Rate; auffällige Schraubstellen/Prozessgruppen; Drehmoment/Winkel im Zeitverlauf; Häufung bei Varianten/Werkstückträgern; welche Referenz und Fallzahl eine Aussage stützen; welche Auffälligkeit ein Alarm wird. Dazu V15: „Seit wann besteht eine Veränderung?“
+- Fehlalarme vermeiden; zusammengehörige Ereignisse zusammenfassen, keine lange Folge nahezu identischer Einzelalarme (03; DG §12).
+- Zeitreihen mit historischer oder rollierender Referenz und technischen Grenzwerten (DG §10).
+- Datenmodell und API-Grundsätze früh gemeinsam festlegen; zuerst ein End-to-End-Pfad mit echten Daten; früh integrieren; „mindestens einige Kernprüfungen“ automatisieren; Fallzahlen und Referenzen sichtbar halten; Zeit für Demo und Fachgespräch reservieren (K8).
+- Relationale DB, SvelteKit + TypeScript, Tailwind, OpenAPI, Git (K4; V20). Im Repo bereits so umgesetzt.
+
+### Nicht gefordert
+
+Benutzerverwaltung, produktive SPS-/MES-Anbindung, Cloud-/Hochverfügbarkeitsbetrieb, automatische Maschinensteuerung, produktionsreife Enterprise-Infrastruktur (K5); spezialisierte Zeitreihendatenbank (04); Mobile-/Touch-Optimierung (DG §16).
+
+## KPI-Definitionen (wörtlich)
+
+Aus 07, „Fachliche Definitionen“:
+
+- Schraubfall: `product_id + screw_point_id`
+- Status 10: erster Versuch
+- Status 00: finales Ergebnis
+- Nacharbeit: Status 10 mit `attempt_count > 1`
+- FTTQ: Status 10 mit `attempt_count == 1`
+
+Aus K3: „Bei erfolgreicher Erstverschraubung sind beide Statuszeilen identisch. Bei Nacharbeit enthält Status 10 den ersten und Status 00 den finalen Versuch.“
+
+- **NOK / NOK-Rate:** keine Definition vorhanden (→ Offene Frage 1).
+- **Nenner der Quoten:** nicht angegeben. DG §8 zeigt als Beispiel „FTTQ 97,66 % · 1.258 Schraubfälle · 15.–20.09. · Referenz August: 97,87 %“. **Beobachtung:** 28.636 / 29.260 Schraubfälle = 97,87 %. Das passt zu „alle Schraubfälle als Nenner“, ist aber noch zu bestätigen (→ Offene Frage 2).
+
+## Daten
+
+### Format (07)
+
+Semikolon, Dezimalkomma, UTF-8 mit BOM, ISO-8601-Zeitstempel. **Beobachtung:** Zeilenende CRLF, Zeitstempel ohne Zeitzone.
+
+### Lieferungen (07, K3, K6)
+
+August (03.08.–31.08.2026) ist die historische Referenz: 2.926 Produkte, 29.260 Schraubfälle, 58.520 Statusdatensätze, 10 Schraubstellen, 37 Produktvarianten, 36 Werkstückträger (K3). September kommt in drei chronologischen, nicht überlappenden Wellen (07) um T+2:00, T+4:15 und T+6:00 (K6).
+
+### Spalten
+
+07 nennt nur: „22 Felder zu Produktionszeitpunkt, Batch, pseudonymisiertem Produkt, Variante, Werkstückträger, Schraubstelle, Versuch/Status, Drehmoment und Winkel.“ Einheiten Nm und ° ergeben sich aus den Spaltennamen und den Achsen in V17. Alle übrigen Angaben in der Tabelle sind **Beobachtungen** aus dem August.
+
+| Spalte | Beobachtung |
+|---|---|
+| `production_timestamp` | ein Wert je Produkt; Status 10 und 00 haben denselben Zeitpunkt |
+| `ingestion_batch` | nur `historical_2026_08` |
+| `product_id` | `PRODUCT-000001` … `PRODUCT-002926`; Reihenfolge ≠ Zeitreihenfolge |
+| `product_variant` | 37 Werte (Muster `FS-######-###`), je Produkt konstant |
+| `fixture_carrier` | 36 Werte 202–238 (228 fehlt), je Produkt konstant |
+| `screw_point_id` / `position_number` | 10 Schraubstellen, Nummer = Positionsnummer |
+| `sequence_number` | Status 10 → 1, Status 00 → 2; bei 3 Produkten 3/4 (`PRODUCT-001339`, `-002492`, `-002745`) |
+| `station` | 50, 60, 80, 120; konstant je Schraubstelle |
+| `station_plc` | 050, 060, 070, 080, 120, 130; wechselt innerhalb einer Schraubstelle (B13) |
+| `description` | 6 Texte; wechselt bei A-FS-7/8 (B13) |
+| `status` | 10 / 00 |
+| `plc_status` | I / N; Bedeutung nicht angegeben |
+| `attempt_count` | nur 1 oder 2 |
+| `torque_min_nm`, `torque_max_nm`, `angle_min_deg`, `angle_max_deg` | konstant je Schraubstelle (Tabelle unten) |
+| `torque_actual_nm`, `angle_actual_deg` | Platzhalter-ähnliche Werte 0,00 / 99,99 Nm und 999,99° (B11) |
+| `torque_status`, `angle_status` | 00 / 01; Bedeutung nicht angegeben |
+
+### Schraubstellen (Beobachtung, August, n = 2.926 Schraubfälle je Schraubstelle)
+
+| Schraubstelle | Station | Beschreibung | Drehmoment min–max | Winkel min–max | Median Nm / ° | Nacharbeit |
+|---|---|---|---|---|---|---|
+| A-FS-7 | 50 | Ground Strap EPS to Steering Gear¹ | 10,2–13,8 Nm | 10–200° | 12,07 / 15,93 | 126 (4,31 %) |
+| A-FS-8 | 50 | Ground Strap EPS to Front Frame¹ | 10,2–13,8 Nm | 10–200° | 12,05 / 47,58 | 61 (2,08 %) |
+| A-FS-9 | 60 | Steering Gear to Front Frame | 111,3–205,0 Nm | 75–105° | 153,3 / 89,74 | 0 |
+| A-FS-10 | 60 | Steering Gear to Front Frame | 111,3–205,0 Nm | 75–105° | 152,3 / 89,74 | 0 |
+| A-FS-11 | 60 | Steering Gear to Front Frame | 111,3–205,0 Nm | 75–105° | 150,8 / 89,73 | 0 |
+| A-FS-13 | 80 | KBB EPS Primär | 6,8–9,2 Nm | 5–200° | 8,06 / 80,38 | 65 (2,22 %) |
+| A-FS-21 | 120 | ARB to Front Frame | 85,0–115,0 Nm | 5–120° | 100,3 / 78,26 | 85 (2,90 %) |
+| A-FS-22 | 120 | ARB to Front Frame | 85,0–115,0 Nm | 5–120° | 100,2 / 83,32 | 85 (2,90 %) |
+| A-FS-23 | 120 | ARB to Front Frame | 85,0–115,0 Nm | 5–120° | 100,3 / 58,40 | 101 (3,45 %) |
+| A-FS-24 | 120 | ARB to Front Frame | 85,0–115,0 Nm | 5–120° | 100,3 / 59,33 | 101 (3,45 %) |
+
+¹ Bis etwa 06.08. lautet die Beschreibung „Ground Strap EPS to Steering Gear and Front Frame“ (B13). Mediane über alle Zeilen.
+Gesamt: 624 Nacharbeitsfälle von 29.260 = 2,13 %; FTTQ 97,87 %.
+
+Sollwerte, Toleranzen vs. Grenzwerte und Alarmschwellen sind in keinem Dokument angegeben (→ Offene Fragen 12 und 13).
+
+### Weitere Beobachtungen
+
+- **B1** Zeitraum 03.08. 09:25:01 bis 31.08. 23:14:39, 23 Produktionstage (keine Daten an Sonntagen sowie am 08.08. und 15.08.). Die Menge steigt im Monat stark: 120 Zeilen am 07.08., 5.560 am 25.08.
+- **B2** Jeder Schraubfall hat genau eine Zeile Status 10 und eine Zeile Status 00. Keine leeren Felder, keine exakten Doppelzeilen, alle Zahlen lesbar.
+- **B3** `attempt_count` ist in beiden Zeilen eines Schraubfalls gleich. Da nur 1 oder 2 vorkommt, ergänzen sich FTTQ und Nacharbeit im August zu 100 %.
+- **B4** Für Nacharbeit gibt es keinen eigenen Zeitstempel: Status 10 und 00 tragen denselben Zeitpunkt.
+- **B7** `plc_status N` gibt es nur in 612 Zeilen, alle Status 10 mit `attempt_count 2`; `torque_status 01` steht genau in diesen 612 Zeilen. Status 00 ist im ganzen August `plc_status I`.
+- **B8** 12 Nacharbeitsfälle haben einen Erstversuch mit `plc_status I`, `torque_status 00` und `angle_status 00` (A-FS-7: 6, A-FS-8: 3, A-FS-13: 3).
+- **B9** 39 Zeilen von A-FS-7 haben `angle_status 01` bei `plc_status I` und `torque_status 00` (19 × Status 10, 20 × Status 00). Stichprobe: Winkel 8,3–9,9° bei `angle_min_deg` 10°.
+- **B10** Status und Grenzwerte decken sich nicht ganz: 62 Status-10-Zeilen haben `torque_status 01` bei Drehmoment innerhalb min–max, 98 Zeilen `angle_status 01` bei Winkel innerhalb min–max.
+- **B11** In den N-Zeilen kommen vor: Drehmoment 0,00 (30×) und 99,99 (14×), Winkel 999,99 (418×). Sie verzerren Mittelwert und Streuung (z. B. A-FS-13: Mittelwert 8,10, Standardabweichung 2,76 Nm, Median 8,06 Nm).
+- **B12** Grenzwerte sind je Schraubstelle konstant; es gibt 4 Grenzwertgruppen.
+- **B13** Stammdatenwechsel: `station_plc` von A-FS-7 ist 050 bis 06.08., danach 130. Die Beschreibungen von A-FS-7/8 ändern sich um den 06.08. A-FS-9/10/11 haben bei 17 Produkten (19.–22.08.) `station_plc` 070 statt 060.
+- **B14** Nacharbeit tritt paarweise auf: A-FS-21 + A-FS-22 und A-FS-23 + A-FS-24 haben identische Anzahlen und erscheinen gemeinsam. 401 von 2.926 Produkten haben mindestens einen Nacharbeitsfall.
+- **B15** Die Varianten sind sehr ungleich verteilt: 1 bis 586 Produkte je Variante (Median 11; 9 Varianten mit nur 1 Produkt). Werkstückträger haben je 77–86 Produkte, außer 234: 35 Produkte, erst ab 25.08.
+- **B16** A-FS-9/10/11: keine Nacharbeit. Das Drehmoment streut breit (Standardabweichung ca. 12–13 Nm), der Winkel eng (ca. 0,25°). V17: „Der Drehwinkel dient zusätzlich der Überwachung.“ Eine Interpretation ist offen.
+- **B17** Nacharbeitsquote je ISO-Kalenderwoche. Das sind Hinweise, keine Alarme: frühe Wochen haben kleine n, die Produktion läuft hoch.
+
+  | Schraubstelle | KW32 (n=236) | KW33 (n=449) | KW34 (n=789) | KW35 (n=1.190) | KW36 = nur 31.08. (n=262) |
+  |---|---|---|---|---|---|
+  | A-FS-7 | 8,05 % | 14,92 % | 2,79 % | 1,34 % | 0,76 % |
+  | A-FS-13 | 0,42 % | 2,00 % | 2,66 % | 1,18 % | 7,63 % |
+  | A-FS-23/24 | 15,25 % | 7,57 % | 1,14 % | 1,43 % | 1,91 % |
+
+## Abgabe und Ablauf
+
+- **Zeitplan (K6):**
+  - T+0:00: Aufgabe, Datenbeschreibung, historische Daten
+  - T+2:00: neue Produktionsdaten
+  - T+4:15: weitere Produktionsdaten
+  - T+5:00: zusätzliche Management-Anforderung
+  - T+6:00: weitere Produktionsdaten
+  - T+7:15: Code Freeze
+  - T+7:30: Präsentationen und Fachgespräch
+  - Mittagspause laut K8, Zeitpunkt nicht genannt.
+- **Abgabe:** Live-Demo des integrierten Systems und Fachgespräch (V14; K6), dokumentierte API (K4), KI-Dokumentation mit max. 1 Seite (K7). Es gibt interne Abnahmetests, die vorab nicht bekannt sind (03; V22).
+- **Bewertung (K7, 100 Punkte):**
+  - 35: Datenmodell, Architektur und Verarbeitung
+  - 30: Qualitäts- und Ursachenanalyse
+  - 20: Monitoring, Alarmierung und Robustheit
+  - 15: Oberfläche, Änderung, KI und Präsentation
+- **Leitsätze:**
+  - „Qualität zählt mehr als Feature-Menge“ (K7)
+  - „Nicht die Menge der KI-Nutzung wird bewertet, sondern Transparenz, Validierung und verantwortliche Integration.“ (V21)
+  - „Baut nicht die größte Lösung. Baut die Lösung, deren Ergebnisse ihr am Ende überzeugend erklären könnt.“ (K9)
+  - „Korrelation ist ein Hinweis, aber nicht automatisch ein Beweis für eine technische Ursache.“ (K2)
+  - „Ein Messwert innerhalb technischer Grenzwerte bedeutet nicht automatisch, dass sich ein Prozess nicht verändert.“ (V16)
+
+## Offene Fragen (an die Organisatoren)
+
+Blockierend für die Kennzahlen:
+
+1. **NOK-Rate:** Wie ist NOK definiert? Mögliche Kandidaten sind `plc_status = N`, `torque_status` / `angle_status = 01`, ausgewertet auf Status 10 oder Status 00. Auf Status 00 wäre NOK im August 0 (B7).
+2. **Nenner** von FTTQ und Nacharbeitsquote: alle Schraubfälle? Das Beispiel in DG §8 passt dazu.
+3. **Prozessgruppe:** Welche Spalte ist gemeint: `station`, `station_plc` oder `description`? Die beiden letzten wechseln innerhalb einer Schraubstelle (B13).
+
+Wichtig für Analyse und Alarme:
+
+4. Bedeutung von `plc_status` I/N und `torque_status` / `angle_status` 00/01. Gibt es Kriterien jenseits von min–max (B10)?
+5. Bedeutung von 0,00 / 99,99 Nm und 999,99° (Abbruch?). Sollen diese Werte aus den Drehmoment- und Winkel-Statistiken heraus (B11)?
+6. Warum haben 12 Nacharbeitsfälle einen Erstversuch mit I/00/00 (B8)?
+7. Sind die 20 finalen Zeilen von A-FS-7 mit `angle_status 01` bei `plc_status I` OK oder NOK (B9)?
+8. Ist der Stammdatenwechsel (B13) eine echte Prozessänderung oder nur Datenpflege?
+9. Referenz: der ganze August oder ohne die Hochlaufphase? Ist eine rollierende Referenz erwünscht (DG §10 nennt beide)?
+
+Import:
+
+10. Haben die Wellen dasselbe Schema? Welche `ingestion_batch`-Werte tragen sie? Welche Doppelimporte sind zu erwarten: dieselbe Datei zweimal, überlappende Zeilen, Korrekturen?
+11. `production_timestamp` ohne Zeitzone: Ist das Ortszeit? Was bedeutet `sequence_number` 3/4 (3 Produkte)?
+
+Grenzwerte:
+
+12. Sind `*_min` / `*_max` Toleranz oder Grenzwert? Einen Sollwert gibt es in den Daten nicht (03 nennt „Sollwert, Toleranz und Grenzwert“).
+13. Sind Alarmschwellen und Schweregrade eine Teamentscheidung? Sie sind nirgends vorgegeben.
+
+## Plan (Vorschlag)
+
+### MVP in Prioritätsreihenfolge
+
+1. **Datenmodell + August-Import** mit Validierung und Wiederholbarkeit. Doppelte Zeilen werden über `product_id + screw_point_id + status` erkannt; jeder Importlauf wird protokolliert (Datei, Zeitpunkt, neu / doppelt / fehlerhaft). Danach der erste End-to-End-Pfad: FTTQ August in der Oberfläche. Ziel vor T+2:00.
+2. **Wellen-Import** auf demselben Weg, Doppelimport sichtbar behandelt. Muss zu T+2:00 stehen.
+3. **KPI-API:** FTTQ, Nacharbeitsquote, NOK (sobald definiert) und n, gefiltert nach Zeitraum, Schraubstelle, Variante und Werkstückträger, je Tag oder Woche.
+4. **Zeitreihen** Drehmoment und Winkel je Schraubstelle mit Grenzwerten und einem Referenzband aus dem August. Robuste Kennzahlen (Median, Quantile); Platzhalterwerte gemäß Frage 5 behandeln.
+5. **Gruppenvergleich** über Raten mit n und einer Mindestfallzahl (B15).
+6. **Veränderungserkennung gegen die Referenz + persistente Alarme:** Schweregrad, Referenz, n, Begründung; Beobachtung und Interpretation getrennt; zusammengehörige Alarme zusammengefasst.
+7. **Puffer** für die Management-Anforderung um T+5:00. Ab etwa T+6:30 nur noch stabilisieren und die Demo üben.
+
+### Arbeitsteilung (Vorschlag nach K8, 4 Personen; Namen eintragen)
+
+| Rolle | Paket | Person |
+|---|---|---|
+| A | Datenbank + Import + Wellen (Datenmodell, Validierung, Doppelimporte, Tests) | |
+| B | Python/API + KPI-Berechnung (Tests mit Handrechnung) | |
+| C | Prozess-/Zeitreihenanalyse, Veränderungserkennung, Alarme | |
+| D | Frontend: Kennzahlen, Zeitreihen, Vergleich, Alarmliste/-detail nach DG | |
+
+Gemeinsam: Datenmodell und API-Grundsätze in den ersten 30 Minuten (K9), laufend integrieren, Demo vorbereiten.
+
+### Risiken
+
+- NOK-Definition offen: die Berechnung an einer Stelle halten, damit sie später leicht austauschbar ist.
+- Platzhalterwerte (B11) verfälschen Mittelwerte und damit Alarme.
+- Die Hochlaufphase Anfang August (kleine n, hohe Nacharbeit, B17) verzerrt die Referenz.
+- Kleine Gruppen (Varianten mit n = 1) erzeugen Fehlalarme; daher eine Mindestfallzahl verwenden.
+- Viele Einzelalarme statt zusammengefasster Ereignisse (DG §12).
+- Zeitdruck: Wellen etwa alle 2 Stunden, der Import muss früh stehen.
+- Vertraulichkeit: die CSV darf nicht ins Git.
