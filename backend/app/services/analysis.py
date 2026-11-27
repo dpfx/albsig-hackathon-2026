@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.models import ScrewResult
@@ -347,3 +348,52 @@ def group_rates(cases: Iterable[Case], by: GroupBy, metric: RateMetric) -> Group
 def natural_key(text: str) -> list:
     """"A-FS-7" before "A-FS-10": numbers compare as numbers."""
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
+
+
+def filter_options(db: Session) -> dict:
+    """Values for the frontend filters, from the data. n = screw cases (status-10 rows)."""
+    first = ScrewResult.status == "10"
+
+    def counted(column) -> list[dict]:
+        rows = db.execute(select(column, func.count()).where(first).group_by(column)).all()
+        return [{"value": value, "n": n} for value, n in sorted(rows, key=lambda r: natural_key(r[0]))]
+
+    def period(where) -> dict | None:
+        start, end = db.execute(
+            select(func.min(ScrewResult.production_timestamp), func.max(ScrewResult.production_timestamp)).where(where)
+        ).one()
+        return {"period_from": start, "period_to": end} if start else None
+
+    latest = (
+        select(ScrewResult.screw_point_id, ScrewResult.station, ScrewResult.description)
+        .where(first)
+        .ext(distinct_on(ScrewResult.screw_point_id))  # latest row per screw point
+        .order_by(ScrewResult.screw_point_id, ScrewResult.production_timestamp.desc())
+    )
+    counts = dict(db.execute(select(ScrewResult.screw_point_id, func.count()).where(first).group_by(ScrewResult.screw_point_id)).all())
+    screw_points = [
+        {"screw_point_id": point, "station": station, "description": description, "n": counts[point]}
+        for point, station, description in db.execute(latest)
+    ]
+    batches = db.execute(
+        select(
+            ScrewResult.ingestion_batch,
+            func.count(),
+            func.min(ScrewResult.production_timestamp),
+            func.max(ScrewResult.production_timestamp),
+        )
+        .where(first)
+        .group_by(ScrewResult.ingestion_batch)
+        .order_by(func.min(ScrewResult.production_timestamp))
+    ).all()
+    return {
+        "screw_points": sorted(screw_points, key=lambda p: natural_key(p["screw_point_id"])),
+        "stations": sorted({p["station"] for p in screw_points}, key=natural_key),
+        "product_variants": counted(ScrewResult.product_variant),
+        "fixture_carriers": counted(ScrewResult.fixture_carrier),
+        "period": period(first),
+        "reference_period": period(first & (ScrewResult.ingestion_batch == REFERENCE_BATCH)),
+        "batches": [
+            {"ingestion_batch": b, "n": n, "period_from": start, "period_to": end} for b, n, start, end in batches
+        ],
+    }

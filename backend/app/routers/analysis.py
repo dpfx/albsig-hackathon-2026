@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends
 from app.db import DbSession
 from app.schemas import (
     Band,
+    FilterOptions,
     FindingOut,
     GroupComparisonOut,
     KpiPoint,
@@ -32,6 +33,7 @@ from app.services.analysis import (
     GroupBy,
     Metric,
     RateMetric,
+    filter_options,
     find_changes,
     group_rates,
     kpis_by_period,
@@ -219,8 +221,17 @@ def get_findings(
     return cached("/api/findings", params, compute)
 
 
+@router.get("/filters", response_model=FilterOptions)
+def get_filters(db: DbSession):
+    """Values for the frontend filters: screw points (with station and description), stations,
+    variants and carriers with their number of screw cases, the data period, the reference period
+    and the imported deliveries."""
+    return cached("/api/filters", {}, lambda: filter_options(db))
+
+
 def warm_cache(db) -> None:
     """Pre-compute the default views after an import, so the first requests are fast."""
+    get_filters(db)
     get_kpi(db, Filters())
     get_kpi_timeseries(db, Filters(), "day")
     for metric in ("rework", "final_nok"):

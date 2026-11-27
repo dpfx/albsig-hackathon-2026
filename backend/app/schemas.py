@@ -229,6 +229,42 @@ class FindingOut(BaseModel):
     )
 
 
+class ScrewPointOption(BaseModel):
+    screw_point_id: str
+    station: str
+    description: str = Field(description="Latest description (it can change, TASK.md B13).")
+    n: int = Field(description="Screw cases.")
+
+
+class ValueOption(BaseModel):
+    value: str
+    n: int = Field(description="Screw cases.")
+
+
+class Period(BaseModel):
+    period_from: datetime
+    period_to: datetime
+
+
+class BatchOption(BaseModel):
+    ingestion_batch: str = Field(description="One delivery: August (reference) or a data wave.")
+    n: int = Field(description="Screw cases.")
+    period_from: datetime
+    period_to: datetime
+
+
+class FilterOptions(BaseModel):
+    """Values the frontend can offer in its filters; screw points and stations in natural order."""
+
+    screw_points: list[ScrewPointOption]
+    stations: list[str]
+    product_variants: list[ValueOption]
+    fixture_carriers: list[ValueOption]
+    period: Period | None = Field(description="All data; null without data.")
+    reference_period: Period | None = Field(description="The reference batch (August).")
+    batches: list[BatchOption] = Field(description="Deliveries in chronological order.")
+
+
 # --- Alarms ---------------------------------------------------------------------------------
 
 
