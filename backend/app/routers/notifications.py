@@ -21,6 +21,7 @@ def channel_out(channel: NotificationChannel) -> ChannelOut:
         name=channel.name,
         type=channel.type,
         enabled=channel.enabled,
+        min_severity=channel.min_severity,
         config=EmailConfigOut(**config, has_password=bool(channel.config.get("password"))),
         created_at=channel.created_at,
     )
@@ -44,7 +45,11 @@ def create_channel(payload: ChannelCreate, db: DbSession):
     """Add a channel. Type "email": SMTP server, login, sender and recipients. New alarms are sent
     to every enabled channel."""
     channel = NotificationChannel(
-        name=payload.name, type=payload.type, enabled=payload.enabled, config=payload.config.model_dump()
+        name=payload.name,
+        type=payload.type,
+        enabled=payload.enabled,
+        min_severity=payload.min_severity,
+        config=payload.config.model_dump(),
     )
     db.add(channel)
     db.commit()

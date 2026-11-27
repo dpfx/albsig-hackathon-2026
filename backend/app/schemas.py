@@ -8,7 +8,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class OrmModel(BaseModel):
@@ -270,8 +270,24 @@ class FilterOptions(BaseModel):
 # --- Alarms ---------------------------------------------------------------------------------
 
 
+class AlarmFindingOut(BaseModel):
+    """One finding bundled into an alarm (same kind, metric and direction at the station)."""
+
+    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    metric: Literal["torque", "angle", "rework"]
+    direction: int
+    severity: Literal["warning", "critical"]
+    screw_point_ids: list[str]
+    onset_started: date | None
+    onset_detected: date | None
+    periods: int | None = Field(description="Deviating days in a row (null for older alarms).")
+    details: dict[str, dict[str, float | int | None]]
+
+
 class AlarmOut(OrmModel):
-    """One persistent alarm: an ongoing change at one station, possibly several screw points."""
+    """One persistent alarm = one event at one station: all its ongoing findings, bundled
+    (management change T+5:00). kind/metric/direction/details describe the headline finding
+    (the most important one, first in `findings`)."""
 
     id: int
     kind: Literal["mean_shift", "spread_increase", "rework_increase"]
@@ -296,6 +312,14 @@ class AlarmOut(OrmModel):
         default="not_confirmed",
         description="Interpretation: the technical cause is never confirmed by the data alone.",
     )
+    findings: list[AlarmFindingOut] = Field(description="All bundled findings, most important first.")
+
+    @computed_field(description="Days from the estimated start to the latest deviating day, inclusive.")
+    @property
+    def duration_days(self) -> int | None:
+        if self.onset_started is None or self.onset_detected is None:
+            return None
+        return (self.onset_detected - self.onset_started).days + 1
 
 
 class Influence(BaseModel):
@@ -326,6 +350,7 @@ class EvaluationOut(BaseModel):
     updated: int
     resolved: int
     active: int = Field(description="Open or acknowledged alarms after this evaluation.")
+    escalated: int = Field(description="Ongoing alarms that rose from warning to critical.")
     notifications_sent: int = Field(description="Messages sent for new alarms (all channels).")
     notification_errors: int = Field(description="Messages that failed; see the backend log.")
 
@@ -362,6 +387,9 @@ class ChannelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     type: Literal["email"]
     enabled: bool = True
+    min_severity: Literal["warning", "critical"] = Field(
+        default="warning", description="Send only alarms of at least this severity."
+    )
     config: EmailConfig
 
 
@@ -370,6 +398,7 @@ class ChannelOut(BaseModel):
     name: str
     type: Literal["email"]
     enabled: bool
+    min_severity: Literal["warning", "critical"]
     config: EmailConfigOut
     created_at: datetime
 

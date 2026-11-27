@@ -65,6 +65,7 @@ def test_rework_alarm_combines_the_station_and_sends_a_mail(client, db, fake_smt
     body = mail.get_content()
     assert "22,50 %" in body  # 18 / 80 seit Beginn
     assert "3,00 %" in body  # Referenz
+    assert "An Station 120 läuft eine Auffälligkeit an 2 Schraubstellen" in body
     assert "Drehmoment zu niedrig: 18" in body
     assert "Ursache nicht bestätigt" in body
 

@@ -17,6 +17,7 @@ keine Vorgabe von nemetris. Lücken stehen unter „Offene Fragen“ und werden 
 | 07 | `nemetris/07_Datenbeschreibung.md` | ohne Datum |
 | DG | `DESIGN_GUIDELINE_Studenten_V1_1.md` | Version 1.1, „verbindliche Gestaltungsleitplanken“ (identisch mit der Kopie in `nemetris/`) |
 | CSV | `data/Hackathon_Schraubstellen.csv` (im Backend-Container `/data/…`) | 9,3 MB, 58.520 Datenzeilen; in K9 als `historical_august.csv` angekündigt |
+| MGMT | `data/05_Management_Changes.md` (Management-Änderung, „intern bis zur Ausgabe bei T+5:00“) | 27.11.2026 |
 | PLC | Legende „PLC-Status: Beschreibung“ (Bildschirmfoto, von Robin ins Team gebracht) | 27.11.2026 |
 
 PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf im Team weitergeben.
@@ -52,6 +53,7 @@ PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf
 | M15 | Übrige Gestaltungsregeln der Design Guideline (Farben, Light Theme, kein Font-CDN zur Laufzeit, Lade-/Leer-/Fehlerzustände) | DG §2–§16 |
 | M16 | KI-Dokumentation, maximal eine Seite: Werkzeuge, wesentliche Prompts oder Nutzungskategorien, übernommene Vorschläge, menschliche Prüfung, veränderte oder verworfene Empfehlungen | K7; V21 |
 | M17 | **Management-Anforderung (T+5:00):** bei einem Alarm E-Mail verschicken; weitere Benachrichtigungskanäle (z. B. Slack, Teams) sollen später möglich sein. Vorerst nur E-Mail, so einfach wie möglich. Umgesetzt: Kanäle mit `type` + `config` (`/api/notification-channels`, Typ `email`), Versand nur bei neuen Alarmen, Auswertung automatisch nach jedem Import (Event von Rolle A), lokal Mailpit unter <http://localhost:8025> | mündlich, 27.11. (vom Team weitergegeben) |
+| M18 | **Management-Änderung (T+5:00):** „Die Produktion erhält inzwischen zu viele Einzelmeldungen. Ab sofort sind Alarmqualität, Priorisierung und verständliche Begründung wichtiger als die reine Anzahl erkannter Auffälligkeiten. Fachlich zusammengehörige Ereignisse sollen, soweit sinnvoll, gebündelt und nach Schweregrad priorisiert werden.“ Umgesetzt siehe Frage 13 (Bündeln je Station, Alarm erst ab 2 Tagen, Mail nur bei neu oder Eskalation, Mindest-Schweregrad je Kanal, Prioritätsreihenfolge, Mail mit Zusammenfassung zuerst) | MGMT |
 
 ### Soll (Empfehlungen)
 
@@ -275,6 +277,10 @@ Wichtig für Analyse und Alarme:
 9. Referenz: der ganze August oder ohne die Hochlaufphase? Ist eine rollierende Referenz erwünscht (DG §10 nennt beide)?
    Umgesetzt: Standard ist der ganze August (`ingestion_batch = historical_2026_08`). Über `reference_from` / `reference_to` lässt er sich einschränken.
    **Beobachtung (27.11., `/api/findings` mit 24.–31.08. gegen 10.–21.08.):** Der Winkel an A-FS-23 und A-FS-24 liegt seit etwa 26.08. um ca. 15° (≈ 1,7 s) höher, an beiden Stellen gleichzeitig (vgl. B14). Der Winkel an A-FS-8 streut dort etwa 2,4-mal so stark. Damit ist auch das Ende des August keine stabile Referenz für diese Stellen. Ursache nicht bekannt.
+   **Prüfung einer engeren Referenz (27.11., Rollen B+C):** Kein fester Zeitraum ist für alle Schraubstellen „normal“. Winkel A-FS-7 (Median): 03.–16.08. ≈ 43–45°, **17.–30.08. ≈ 14–15°**, ab 31.08. ≈ 33–35°. Winkel A-FS-23/24: Sprung am 26.08. (≈ 59° → 77°), seitdem dauerhaft. Nacharbeit A-FS-21/22 im Zeitraum 17.–25.08. höher (3,9 %) als im ganzen August (2,9 %).
+   - Referenz 17.–25.08. hätte A-FS-7 im September als kritische Verschiebung um 3,4 s gemeldet, obwohl der September näher am Anfang des August liegt: Fehlalarm.
+   - Referenz 10.–25.08. enthält noch die Hochlaufphase (höhere Nacharbeit, B17) und macht den Nacharbeitsalarm unempfindlicher.
+   - **Entscheidung:** Standard bleibt der ganze August (passt auch zu DG §8: „Referenz August: 97,87 %“ ist die FTTQ des ganzen August). Über `reference_from` / `reference_to` lässt sich die Referenz je Anfrage einschränken. An die Organisatoren: Sind die Niveauwechsel an A-FS-7 (17.08., 31.08.) und A-FS-23/24 (26.08.) gewollte Änderungen (Programm, Werkzeug) oder Störungen? Davon hängt ab, was die richtige Referenz ist (vgl. Frage 8).
 
 Import:
 
@@ -300,11 +306,26 @@ Grenzwerte:
     - Prozesswerte: nur Erstversuche (Status 10) mit `plc_status=I` (siehe Frage 4).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
-    - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`, z. B.
-      nach jeder Datenwelle): Befunde gleicher Art, Messgröße und Richtung an derselben Station
-      werden **ein** Alarm mit der Liste der betroffenen Schraubstellen (DG §12 „zusammengehörige
-      Ereignisse zusammenfassen“, z. B. A-FS-23 + A-FS-24). Ein Alarm, der weiter besteht, wird
-      aktualisiert, nicht neu erzeugt. Status: `open` → `acknowledged` (von einem Menschen
+    - **Betrachtungszeitraum:** Mittelwert und Streuung werden über die **laufende Folge
+      auffälliger Tage** entschieden, nicht über den Durchschnitt aller neuen Daten (sonst
+      verwässern viele normale Tage eine Veränderung der letzten Tage; Beispiel A-FS-23 Winkel:
+      letzte 3 Tage > 1 s, 20-Tage-Schnitt 0,89 s). Die Werte im Befund beschreiben genau diese
+      Tage. Zeitabschnitt bleibt der Tag (200–270 Fälle je Schraubstelle; kürzer wäre vor allem
+      Rauschen).
+    - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`,
+      automatisch nach jedem Import): **Alle laufenden Befunde einer Station sind ein Alarm**
+      (ein Ereignis), z. B. Nacharbeit an A-FS-21/22 und Winkel an A-FS-23 (M18, DG §12). Der
+      Alarm enthält die Liste seiner Befunde (`findings`), wichtigste zuerst: Schweregrad, dann
+      Anzahl Schraubstellen, dann Art (Nacharbeit vor Mittelwert vor Streuung). Die Überschrift
+      (`kind`, `metric`) ist der erste Befund. **Alarmqualität:** Ein Befund wird erst ab
+      **2 auffälligen Tagen in Folge** zum Alarm; ein einzelner Tag bleibt ein Befund in
+      `/api/findings`. **Priorisierung:** Die Alarmliste ist sortiert nach aktiv vor behoben,
+      kritisch vor Warnung, mehr Schraubstellen, längere Dauer, neuer. **Meldungen:** Mail nur
+      für neue Alarme und bei **Eskalation** Warnung → kritisch, nicht für unveränderte
+      laufende Alarme; je Kanal `min_severity` („critical“ = nur kritische). Die Mail beginnt
+      mit Schweregrad und Zusammenfassung, dann je Befund Was, Wo, Seit wann, Wie stark (mit
+      Referenz und n) und bei Nacharbeit die Gründe, zuletzt die Interpretation. Ein Alarm, der
+      weiter besteht, wird aktualisiert, nicht neu erzeugt. Status: `open` → `acknowledged` (von einem Menschen
       quittiert) → `resolved` (automatisch beim Auswerten, sobald die Bedingung nicht mehr
       erfüllt ist: Der letzte Tag mit mindestens 5 Fällen weicht nicht mehr um 1 s ab bzw. streut
       nicht mehr mindestens 1,5-mal so stark wie die Referenz). Kommt das Problem zurück, entsteht

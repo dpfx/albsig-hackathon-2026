@@ -272,9 +272,10 @@ def find_changes(
 ) -> list[tuple[ChangeFinding, Onset | None]]:
     """Mean shifts and spread increases per screw point and metric against the reference.
 
-    Only measurements with the reference program are compared. Without a date filter the current
-    period is everything outside the reference batch, i.e. the new data waves. The onset (the
-    current run of deviating days) comes from daily means or daily spreads. Critical first.
+    Only measurements with the reference program are compared. Without a date filter the new data
+    waves are searched (everything outside the reference batch). Each finding is decided on the
+    current run of deviating days (daily means or daily spreads, like the p-chart for rework) and
+    its numbers describe exactly that run. Critical first.
     """
     exclude = REFERENCE_BATCH if filters.date_from is None and filters.date_to is None else None
     results: list[tuple[ChangeFinding, Onset | None]] = []
@@ -286,14 +287,21 @@ def find_changes(
             ref_values, _ = split_by_program(reference_points.get(point, []), program)
             current, _ = split_by_program(measurements, program)
             ref = descriptive_stats([v for _, v in ref_values])
-            cur = descriptive_stats([v for _, v in current])
             days = bucket_stats(current, "day")
-            shift = detect_mean_shift(group=point, metric=metric, reference=ref, current=cur)
-            if shift:
-                results.append((shift, estimate_onset(days, ref)))
-            spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=cur)
-            if spread:
-                results.append((spread, estimate_spread_onset(days, ref)))
+            # Decide on the current run of deviating days, not on the mean since the first new
+            # day: a change of the last days must not be diluted by many normal days before.
+            for onset, detect in (
+                (estimate_onset(days, ref), detect_mean_shift),
+                (estimate_spread_onset(days, ref), detect_spread_increase),
+            ):
+                if onset is None:
+                    continue
+                run = descriptive_stats(
+                    [v for t, v in current if onset.started <= t.date() <= onset.detected]
+                )
+                found = detect(group=point, metric=metric, reference=ref, current=run)
+                if found:
+                    results.append((found, onset))
     results.extend(find_rework_increases(db, filters, reference, exclude))
     order = {"critical": 0, "warning": 1}
     return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))

@@ -114,7 +114,10 @@ class Alarm(Base):
     severity: Mapped[str]  # "warning" or "critical" (current value)
     status: Mapped[str] = mapped_column(default="open", index=True)
     screw_point_ids: Mapped[list[str]] = mapped_column(JSON)
-    details: Mapped[dict] = mapped_column(JSON)  # per screw point: delta, n, reference, ...
+    details: Mapped[dict] = mapped_column(JSON)  # headline finding per screw point: delta, n, ...
+    # All bundled findings, most important first (kind, metric, direction, severity, screw points,
+    # onset, details). kind/metric/direction/details above repeat the first one (the headline).
+    findings: Mapped[list[dict]] = mapped_column(JSON, default=list)
     onset_started: Mapped[date | None]  # production date the change began (estimated)
     onset_detected: Mapped[date | None]  # latest production date that still deviates
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -136,5 +139,6 @@ class NotificationChannel(Base):
     name: Mapped[str]
     type: Mapped[str]
     enabled: Mapped[bool] = mapped_column(default=True)
+    min_severity: Mapped[str] = mapped_column(default="warning")  # "critical": only critical alarms
     config: Mapped[dict] = mapped_column(JSON)  # holds the SMTP password: never returned by the API
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

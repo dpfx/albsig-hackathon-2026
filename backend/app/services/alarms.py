@@ -1,8 +1,10 @@
 """Persistent alarms from findings (TASK.md M8/M14, design guideline §12).
 
 Rules (team decision 27.11., documented in TASK.md question 13):
-- Findings of the same kind, metric and direction at the same station become ONE alarm with the
-  list of affected screw points (related events combined, §12; e.g. A-FS-23 + A-FS-24, B14).
+- All ongoing findings at one station become ONE alarm (an event) with the list of its findings
+  and affected screw points (management change T+5:00: bundle related events; §12). The
+  headline is the most important finding: severity, then number of screw points, then kind.
+- Alarm quality: a finding only becomes an alarm after at least 2 deviating days in a row.
 - A finding only counts while it is ongoing: the latest day with at least 5 cases still deviates
   (mean shift) or still spreads at least 1.5 times as much as the reference (spread increase).
 - An alarm that is still found is updated, never created again (Lernleitfaden 07: ongoing
@@ -22,28 +24,48 @@ from sqlalchemy.orm import Session
 from app.models import Alarm, ScrewResult
 from app.services.analysis import REFERENCE_BATCH, Filters, find_changes, natural_key
 from app.services.change_detection import ChangeFinding, Onset
-from app.services.notifications import notify_new_alarms
+from app.services.notifications import notify_alarms
 
-AlarmKey = tuple[str, str, str, int]  # kind, metric, station, direction
+AlarmKey = str  # station: one alarm (event) per station
 ACTIVE = ("open", "acknowledged")
 SEVERITY_ORDER = {"warning": 1, "critical": 2}
+# Order within an alarm at equal severity and size: a rising rework rate hits production first.
+KIND_ORDER = {"rework_increase": 0, "mean_shift": 1, "spread_increase": 2}
+MIN_PERIODS = 2  # alarm only after at least 2 deviating days in a row (alarm quality)
 
 
 @dataclass
 class AlarmCandidate:
-    kind: str
-    metric: str
     station: str
-    direction: int  # +1 rising, -1 falling (a spread increase is always +1)
     severity: str
     screw_point_ids: list[str]
     onset_started: date | None
     onset_detected: date | None
-    details: dict[str, dict] = field(default_factory=dict)  # per screw point: finding params
+    findings: list[dict]  # most important first; each: kind, metric, direction, severity, ...
 
     @property
     def key(self) -> AlarmKey:
-        return (self.kind, self.metric, self.station, self.direction)
+        return self.station
+
+    @property
+    def headline(self) -> dict:
+        return self.findings[0]
+
+    @property
+    def kind(self) -> str:
+        return self.headline["kind"]
+
+    @property
+    def metric(self) -> str:
+        return self.headline["metric"]
+
+    @property
+    def direction(self) -> int:
+        return self.headline["direction"]
+
+    @property
+    def details(self) -> dict[str, dict]:
+        return self.headline["details"]
 
 
 @dataclass
@@ -59,30 +81,53 @@ def _direction(finding: ChangeFinding) -> int:
     return 1
 
 
+def _importance(entry: dict) -> tuple:
+    return (-SEVERITY_ORDER[entry["severity"]], -len(entry["screw_point_ids"]), KIND_ORDER[entry["kind"]], entry["metric"])
+
+
 def group_findings(
     findings: Iterable[tuple[ChangeFinding, Onset | None]], stations: dict[str, str]
 ) -> list[AlarmCandidate]:
-    grouped: dict[AlarmKey, list[tuple[ChangeFinding, Onset | None]]] = defaultdict(list)
+    """Bundle the ongoing findings into one candidate per station (management change T+5:00).
+
+    Inside a station, findings of the same kind, metric and direction are one entry with all its
+    screw points. Findings that are over (no onset) or last only one day are left out.
+    """
+    entries: dict[tuple, list[tuple[ChangeFinding, Onset]]] = defaultdict(list)
     for finding, onset in findings:
-        if onset is None:
-            continue  # over: the latest day with enough cases is back to normal
-        key = (finding.kind, finding.metric, stations.get(finding.group, "?"), _direction(finding))
-        grouped[key].append((finding, onset))
+        if onset is None or onset.periods < MIN_PERIODS:
+            continue
+        station = stations.get(finding.group, "?")
+        entries[(station, finding.kind, finding.metric, _direction(finding))].append((finding, onset))
+
+    by_station: dict[str, list[dict]] = defaultdict(list)
+    for (station, kind, metric, direction), members in entries.items():
+        by_station[station].append(
+            {
+                "kind": kind,
+                "metric": metric,
+                "direction": direction,
+                "severity": max((f.severity for f, _ in members), key=SEVERITY_ORDER.__getitem__),
+                "screw_point_ids": sorted((f.group for f, _ in members), key=natural_key),
+                "onset_started": min(o.started for _, o in members).isoformat(),
+                "onset_detected": max(o.detected for _, o in members).isoformat(),
+                "periods": max(o.periods for _, o in members),
+                "details": {f.group: f.params for f, _ in members},
+            }
+        )
 
     candidates = []
-    for (kind, metric, station, direction), members in grouped.items():
-        onsets = [o for _, o in members if o is not None]
+    for station, station_entries in by_station.items():
+        station_entries.sort(key=_importance)
+        points = {p for e in station_entries for p in e["screw_point_ids"]}
         candidates.append(
             AlarmCandidate(
-                kind=kind,
-                metric=metric,
                 station=station,
-                direction=direction,
-                severity=max((f.severity for f, _ in members), key=SEVERITY_ORDER.__getitem__),
-                screw_point_ids=sorted((f.group for f, _ in members), key=natural_key),
-                onset_started=min((o.started for o in onsets), default=None),
-                onset_detected=max((o.detected for o in onsets), default=None),
-                details={f.group: f.params for f, _ in members},
+                severity=max((e["severity"] for e in station_entries), key=SEVERITY_ORDER.__getitem__),
+                screw_point_ids=sorted(points, key=natural_key),
+                onset_started=date.fromisoformat(min(e["onset_started"] for e in station_entries)),
+                onset_detected=date.fromisoformat(max(e["onset_detected"] for e in station_entries)),
+                findings=station_entries,
             )
         )
     return candidates
@@ -104,6 +149,7 @@ class EvaluationResult:
     updated: int
     resolved: int
     active: int
+    escalated: int = 0
     notifications_sent: int = 0
     notification_errors: int = 0
 
@@ -118,7 +164,7 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
     now = now or datetime.now(UTC)
     candidates = group_findings(find_changes(db, Filters(), reference), stations_of_screw_points(db))
     active = {a.id: a for a in db.scalars(select(Alarm).where(Alarm.status.in_(ACTIVE)))}
-    plan = reconcile({(a.kind, a.metric, a.station, a.direction): a.id for a in active.values()}, candidates)
+    plan = reconcile({a.station: a.id for a in active.values()}, candidates)
 
     created = []
     for c in plan.create:
@@ -131,6 +177,7 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
                 severity=c.severity,
                 screw_point_ids=c.screw_point_ids,
                 details=c.details,
+                findings=c.findings,
                 onset_started=c.onset_started,
                 onset_detected=c.onset_detected,
                 detected_at=now,
@@ -138,11 +185,16 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
             )
         )
     db.add_all(created)
+    escalated = []
     for alarm_id, c in plan.update:
         alarm = active[alarm_id]
+        if SEVERITY_ORDER[c.severity] > SEVERITY_ORDER[alarm.severity]:
+            escalated.append(alarm)  # warning -> critical: worth a message
+        alarm.kind, alarm.metric, alarm.direction = c.kind, c.metric, c.direction
         alarm.severity = c.severity
         alarm.screw_point_ids = c.screw_point_ids
         alarm.details = c.details
+        alarm.findings = c.findings
         alarm.onset_started = alarm.onset_started or c.onset_started  # the start of the episode stays
         alarm.onset_detected = c.onset_detected
         alarm.last_evaluated_at = now
@@ -152,13 +204,15 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
         alarm.resolved_at = now
         alarm.last_evaluated_at = now
     db.commit()
-    # After the commit: a failing channel cannot undo the alarms. Only new alarms are sent.
-    sent, errors = notify_new_alarms(db, created)
+    # After the commit: a failing channel cannot undo the alarms. Messages only for new alarms and
+    # for escalations to critical (management change: fewer, prioritised messages).
+    sent, errors = notify_alarms(db, created, escalated)
     return EvaluationResult(
         created=len(plan.create),
         updated=len(plan.update),
         resolved=len(plan.resolve),
         active=len(plan.create) + len(plan.update),
+        escalated=len(escalated),
         notifications_sent=sent,
         notification_errors=errors,
     )
