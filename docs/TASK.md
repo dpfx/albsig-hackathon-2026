@@ -17,6 +17,7 @@ keine Vorgabe von nemetris. Lücken stehen unter „Offene Fragen“ und werden 
 | 07 | `nemetris/07_Datenbeschreibung.md` | ohne Datum |
 | DG | `DESIGN_GUIDELINE_Studenten_V1_1.md` | Version 1.1, „verbindliche Gestaltungsleitplanken“ (identisch mit der Kopie in `nemetris/`) |
 | CSV | `data/Hackathon_Schraubstellen.csv` (im Backend-Container `/data/…`) | 9,3 MB, 58.520 Datenzeilen; in K9 als `historical_august.csv` angekündigt |
+| PLC | Legende „PLC-Status: Beschreibung“ (Bildschirmfoto, von Robin ins Team gebracht) | 27.11.2026 |
 
 PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf im Team weitergeben.
 
@@ -104,7 +105,7 @@ August (03.08.–31.08.2026) ist die historische Referenz: 2.926 Produkte, 29.26
 | `station_plc` | 050, 060, 070, 080, 120, 130; wechselt innerhalb einer Schraubstelle (B13) |
 | `description` | 6 Texte; wechselt bei A-FS-7/8 (B13) |
 | `status` | 10 / 00 |
-| `plc_status` | I / N; Bedeutung nicht angegeben |
+| `plc_status` | I / N im August. Bedeutung laut PLC: C = Nachgearbeitet, I = OK, M = Manuell, N = NIO, V = Nicht übertragen, X = Nicht benutzt (→ Frage 4) |
 | `attempt_count` | nur 1 oder 2 |
 | `torque_min_nm`, `torque_max_nm`, `angle_min_deg`, `angle_max_deg` | konstant je Schraubstelle (Tabelle unten) |
 | `torque_actual_nm`, `angle_actual_deg` | Platzhalter-ähnliche Werte 0,00 / 99,99 Nm und 999,99° (B11) |
@@ -208,6 +209,26 @@ Blockierend für die Kennzahlen:
 Wichtig für Analyse und Alarme:
 
 4. Bedeutung von `plc_status` I/N und `torque_status` / `angle_status` 00/01. Gibt es Kriterien jenseits von min–max (B10)?
+
+   **Teilantwort `plc_status` (PLC, 27.11.):**
+
+   | Code | Bedeutung |
+   |---|---|
+   | C | Nachgearbeitet |
+   | I | OK |
+   | M | Manuell |
+   | N | NIO (nicht in Ordnung) |
+   | V | Nicht übertragen |
+   | X | Nicht benutzt |
+
+   - **Beobachtung August:** Nur `I` und `N` kommen vor (B7). Nachgearbeitete Schraubfälle tragen
+     auf Status 00 `I`, nicht `C`.
+   - **Hinweis für C:** `backend/app/services/timeseries.py` nennt `plc_status N` „Abbruch“. Laut
+     PLC heißt `N` „NIO“. Die Filterung der N-Zeilen aus den Prozesswerten bleibt wegen der
+     Platzhalterwerte (B11) vermutlich sinnvoll, nur die Bezeichnung „Abbruch“ ist eine Annahme.
+   - Weiterhin offen: Bedeutung von `torque_status` / `angle_status` 00/01 und Kriterien jenseits
+     von min–max (B10). Ob die Wellen weitere Codes (C, M, V, X) enthalten, ist unbekannt; der
+     Import speichert unbekannte Codes wie geliefert.
 5. Bedeutung von 0,00 / 99,99 Nm und 999,99° (Abbruch?). Sollen diese Werte aus den Drehmoment- und Winkel-Statistiken heraus (B11)?
 6. Warum haben 12 Nacharbeitsfälle einen Erstversuch mit I/00/00 (B8)?
 7. Sind die 20 finalen Zeilen von A-FS-7 mit `angle_status 01` bei `plc_status I` OK oder NOK (B9)? Das Team zählt sie vorläufig als NOK (siehe Frage 1). 19 davon haben `attempt_count=1`, zählen also gleichzeitig als FTTQ.
