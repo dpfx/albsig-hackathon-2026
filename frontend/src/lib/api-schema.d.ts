@@ -267,10 +267,241 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/alarms/evaluate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Evaluate
+		 * @description Compare the new data (everything outside the August reference) with the reference and
+		 *     create, update or resolve alarms. Safe to call repeatedly, e.g. after every data wave.
+		 */
+		post: operations['evaluate_api_alarms_evaluate_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/alarms': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Alarms
+		 * @description Alarms: active first, then critical first, newest first. Optional filter by status/severity.
+		 */
+		get: operations['list_alarms_api_alarms_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/alarms/{alarm_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get Alarm
+		 * @description One alarm with its possible influences (facts from the data, not causes).
+		 */
+		get: operations['get_alarm_api_alarms__alarm_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/**
+		 * Acknowledge Alarm
+		 * @description Acknowledge an alarm (a person has seen it). A resolved alarm cannot be acknowledged.
+		 */
+		patch: operations['acknowledge_alarm_api_alarms__alarm_id__patch'];
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** AlarmDetailOut */
+		AlarmDetailOut: {
+			/** Id */
+			id: number;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'mean_shift' | 'spread_increase';
+			/**
+			 * Metric
+			 * @enum {string}
+			 */
+			metric: 'torque' | 'angle';
+			/** Station */
+			station: string;
+			/**
+			 * Direction
+			 * @description +1 rising, -1 falling (spread increase: always +1).
+			 */
+			direction: number;
+			/**
+			 * Severity
+			 * @enum {string}
+			 */
+			severity: 'warning' | 'critical';
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'open' | 'acknowledged' | 'resolved';
+			/** Screw Point Ids */
+			screw_point_ids: string[];
+			/**
+			 * Details
+			 * @description Per screw point the observation: delta, delta_sd, reference_mean, reference_n, current_mean, current_n (mean shift) or ratio, ... (spread increase).
+			 */
+			details: {
+				[key: string]: {
+					[key: string]: number | null;
+				};
+			};
+			/**
+			 * Onset Started
+			 * @description Production date the change began (estimated).
+			 */
+			onset_started: string | null;
+			/**
+			 * Onset Detected
+			 * @description Latest production date that still deviates.
+			 */
+			onset_detected: string | null;
+			/**
+			 * Detected At
+			 * Format: date-time
+			 * @description When the alarm was first raised.
+			 */
+			detected_at: string;
+			/**
+			 * Last Evaluated At
+			 * Format: date-time
+			 */
+			last_evaluated_at: string;
+			/** Acknowledged At */
+			acknowledged_at: string | null;
+			/** Resolved At */
+			resolved_at: string | null;
+			/**
+			 * Cause
+			 * @description Interpretation: the technical cause is never confirmed by the data alone.
+			 * @default not_confirmed
+			 * @constant
+			 */
+			cause: 'not_confirmed';
+			/**
+			 * Influences
+			 * @description Possible influences: facts from the data, not causes (e.g. master-data change).
+			 */
+			influences: components['schemas']['Influence'][];
+		};
+		/**
+		 * AlarmOut
+		 * @description One persistent alarm: an ongoing change at one station, possibly several screw points.
+		 */
+		AlarmOut: {
+			/** Id */
+			id: number;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'mean_shift' | 'spread_increase';
+			/**
+			 * Metric
+			 * @enum {string}
+			 */
+			metric: 'torque' | 'angle';
+			/** Station */
+			station: string;
+			/**
+			 * Direction
+			 * @description +1 rising, -1 falling (spread increase: always +1).
+			 */
+			direction: number;
+			/**
+			 * Severity
+			 * @enum {string}
+			 */
+			severity: 'warning' | 'critical';
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'open' | 'acknowledged' | 'resolved';
+			/** Screw Point Ids */
+			screw_point_ids: string[];
+			/**
+			 * Details
+			 * @description Per screw point the observation: delta, delta_sd, reference_mean, reference_n, current_mean, current_n (mean shift) or ratio, ... (spread increase).
+			 */
+			details: {
+				[key: string]: {
+					[key: string]: number | null;
+				};
+			};
+			/**
+			 * Onset Started
+			 * @description Production date the change began (estimated).
+			 */
+			onset_started: string | null;
+			/**
+			 * Onset Detected
+			 * @description Latest production date that still deviates.
+			 */
+			onset_detected: string | null;
+			/**
+			 * Detected At
+			 * Format: date-time
+			 * @description When the alarm was first raised.
+			 */
+			detected_at: string;
+			/**
+			 * Last Evaluated At
+			 * Format: date-time
+			 */
+			last_evaluated_at: string;
+			/** Acknowledged At */
+			acknowledged_at: string | null;
+			/** Resolved At */
+			resolved_at: string | null;
+			/**
+			 * Cause
+			 * @description Interpretation: the technical cause is never confirmed by the data alone.
+			 * @default not_confirmed
+			 * @constant
+			 */
+			cause: 'not_confirmed';
+		};
+		/** AlarmUpdate */
+		AlarmUpdate: {
+			/**
+			 * Status
+			 * @constant
+			 */
+			status: 'acknowledged';
+		};
 		/**
 		 * ApiError
 		 * @description Body of a domain error (4xx). Same top level as FastAPI's own errors: {"detail": …}.
@@ -319,7 +550,26 @@ export interface components {
 		 *     (frontend/messages/de.json); `make check` reports a code without a text.
 		 * @enum {string}
 		 */
-		ErrorCode: 'example_not_found' | 'import_file_not_found' | 'import_run_not_found';
+		ErrorCode:
+			| 'example_not_found'
+			| 'import_file_not_found'
+			| 'import_run_not_found'
+			| 'alarm_not_found'
+			| 'alarm_already_resolved';
+		/** EvaluationOut */
+		EvaluationOut: {
+			/** Created */
+			created: number;
+			/** Updated */
+			updated: number;
+			/** Resolved */
+			resolved: number;
+			/**
+			 * Active
+			 * @description Open or acknowledged alarms after this evaluation.
+			 */
+			active: number;
+		};
 		/**
 		 * ExampleCreate
 		 * @description Request body for creating an example. Invalid input is rejected with HTTP 422.
@@ -473,6 +723,19 @@ export interface components {
 			 * @description 'invalid_header' if the whole file was rejected (no rows stored), else null.
 			 */
 			error: string | null;
+		};
+		/** Influence */
+		Influence: {
+			/**
+			 * Field
+			 * @enum {string}
+			 */
+			field: 'station_plc' | 'description' | 'product_variant' | 'fixture_carrier';
+			/**
+			 * Values
+			 * @description Values in the new data that the reference never had.
+			 */
+			values: string[];
 		};
 		/** KpiPoint */
 		KpiPoint: {
@@ -1083,6 +1346,163 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['FindingOut'][];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	evaluate_api_alarms_evaluate_post: {
+		parameters: {
+			query?: {
+				reference_from?: string | null;
+				reference_to?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EvaluationOut'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_alarms_api_alarms_get: {
+		parameters: {
+			query?: {
+				status?: string | null;
+				severity?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlarmOut'][];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_alarm_api_alarms__alarm_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				alarm_id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlarmDetailOut'];
+				};
+			};
+			/** @description Alarm nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	acknowledge_alarm_api_alarms__alarm_id__patch: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				alarm_id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AlarmUpdate'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AlarmOut'];
+				};
+			};
+			/** @description Alarm nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Alarm bereits behoben. */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 			/** @description Validation Error */

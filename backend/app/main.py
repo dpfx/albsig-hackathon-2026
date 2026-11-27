@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, FastAPI
 
-from app.routers import analysis, examples, health, imports
+from app.routers import alarms, analysis, examples, health, imports
 
 logging.basicConfig(level=logging.INFO)
 
@@ -21,4 +21,5 @@ api.include_router(health.router)
 api.include_router(examples.router)  # EXAMPLE
 api.include_router(imports.router)
 api.include_router(analysis.router)
+api.include_router(alarms.router)
 app.include_router(api)

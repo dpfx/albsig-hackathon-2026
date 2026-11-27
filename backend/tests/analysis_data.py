@@ -26,6 +26,8 @@ def add_case(
     variant: str = "FS-TEST-01",
     carrier: str = "201",
     station: str = "50",
+    station_plc: str | None = None,
+    description: str = "Test joint",
 ):
     """final_flags = (plc_status, torque_status, angle_status) of the status-00 row."""
     run = db.query(ImportRun).first()
@@ -44,8 +46,8 @@ def add_case(
         screw_point_id=screw_point_id,
         position_number=8,
         station=station,
-        station_plc="0" + station,
-        description="Test joint",
+        station_plc=station_plc or "0" + station,
+        description=description,
         attempt_count=attempt_count,
         torque_min_nm=10.2,
         torque_max_nm=13.8,

@@ -119,3 +119,16 @@ def test_periods_with_too_few_cases_do_not_count_as_deviating():
     buckets = [_day(1, 52), _day(2, 53, n=2), _day(3, 54)]
 
     assert estimate_onset(buckets, reference).started == date(2026, 9, 3)
+
+
+def test_trailing_periods_with_too_few_cases_are_skipped():
+    # Ein angebrochener letzter Tag mit 2 Fällen ist keine Evidenz: Er beendet die Folge nicht,
+    # sonst würde ein Alarm bei jeder kleinen Datenlieferung "behoben" und neu erzeugt.
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 45), _day(2, 52), _day(3, 53), _day(4, 44, n=2)]
+
+    onset = estimate_onset(buckets, reference)
+
+    assert onset.started == date(2026, 9, 2)
+    assert onset.detected == date(2026, 9, 3)
+    assert onset.periods == 2

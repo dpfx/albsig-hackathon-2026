@@ -51,6 +51,17 @@ class Filters:
     fixture_carrier: str | None = None
 
 
+def reference_filters(filters: Filters, reference_from: date | None, reference_to: date | None) -> Filters:
+    """The reference keeps the content filters (same screw point, variant, carrier) but not the time."""
+    return Filters(
+        reference_from,
+        reference_to,
+        filters.screw_point_id,
+        filters.product_variant,
+        filters.fixture_carrier,
+    )
+
+
 @dataclass
 class Case:
     """One screw case (product_id + screw_point_id) with its first attempt and final result."""
@@ -220,7 +231,7 @@ def find_changes(
             if spread:
                 results.append((spread, None))
     order = {"critical": 0, "warning": 1}
-    return sorted(results, key=lambda r: (order[r[0].severity], _natural_key(r[0].group), r[0].metric))
+    return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))
 
 
 GroupBy = Literal["screw_point_id", "product_variant", "fixture_carrier", "station"]
@@ -252,10 +263,10 @@ def group_rates(cases: Iterable[Case], by: GroupBy, metric: RateMetric) -> Group
         entry = counts[getattr(case, by)]
         entry[0] += _is_event(case, metric)
         entry[1] += 1
-    ordered = sorted(counts.items(), key=lambda item: _natural_key(item[0]))
+    ordered = sorted(counts.items(), key=lambda item: natural_key(item[0]))
     return compare_group_rates({group: (e, n) for group, (e, n) in ordered})
 
 
-def _natural_key(text: str) -> list:
+def natural_key(text: str) -> list:
     """"A-FS-7" before "A-FS-10": numbers compare as numbers."""
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
