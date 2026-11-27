@@ -6,6 +6,7 @@ semicolon, decimal comma, UTF-8 with BOM, ISO-8601 timestamps. Real data never g
 
 from datetime import datetime
 
+import pytest
 from sqlalchemy import func, select
 
 from app.models import ImportRejectedRow, ImportRun, ScrewResult
@@ -118,3 +119,46 @@ def test_conflicting_row_in_same_file_is_rejected_and_first_wins(db, tmp_path):
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
     assert db.scalars(select(ScrewResult)).one().torque_actual_nm == 12.05
+
+
+# Validation (decision 3): checks whether a row is technically readable, not whether the screw was OK.
+# A wrong header rejects the whole file; a bad row rejects only that row.
+
+
+def test_file_with_changed_header_is_rejected_completely(db, tmp_path):
+    path = tmp_path / "bad.csv"
+    bad_header = HEADER.replace("torque_actual_nm", "torque_nm")  # e.g. schema changed in a wave
+    path.write_text(
+        "\r\n".join([bad_header, *ROWS]) + "\r\n", encoding="utf-8-sig", newline=""
+    )
+
+    run = import_csv_file(db, path)
+
+    assert run.error == "invalid_header"
+    assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (0, 0, 0, 0)
+    assert db.scalar(select(func.count()).select_from(ScrewResult)) == 0
+
+
+def test_empty_file_is_rejected_as_invalid_header(db, tmp_path):
+    path = tmp_path / "empty.csv"
+    path.write_text("", encoding="utf-8")
+
+    assert import_csv_file(db, path).error == "invalid_header"
+
+
+@pytest.mark.parametrize(
+    ("row", "reason"),
+    [
+        (ROWS[0].rsplit(";", 1)[0], "field_count"),  # 21 instead of 22 fields
+        (ROWS[0].replace("PRODUCT-T001", ""), "missing_value"),
+        (ROWS[0].replace("2026-08-03T10:00:00", "03.08.2026 10:00"), "invalid_timestamp"),
+        (ROWS[0].replace(";12,05;", ";abc;"), "invalid_number"),
+        (ROWS[0].replace(";10;I;", ";11;I;"), "invalid_status"),  # status must be 10 or 00
+    ],
+)
+def test_invalid_row_is_rejected_with_reason(db, tmp_path, row, reason):
+    run = import_csv_file(db, write_csv(tmp_path, [row, ROWS[1]]))
+
+    assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 1, 0, 1)
+    rejected = db.scalars(select(ImportRejectedRow)).one()
+    assert (rejected.source_line, rejected.reason, rejected.raw_line) == (2, reason, row)

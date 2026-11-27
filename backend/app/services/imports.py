@@ -3,6 +3,12 @@
 File format from 07_Datenbeschreibung.md: semicolon, decimal comma, UTF-8 with BOM,
 ISO-8601 timestamps. The csv module reads row by row, so every row keeps its line number.
 
+Validation (team decision 3) checks whether data is technically readable, not whether a screw
+was OK. A header that differs from CSV_COLUMNS rejects the whole file ("invalid_header"). A bad
+row is rejected on its own with a reason code: field_count, missing_value, invalid_timestamp,
+invalid_number, invalid_status. Unknown plc/torque/angle codes, placeholder values (0, 99.99,
+999.99) and values outside min-max are stored as delivered: they are quality information.
+
 Duplicate rule (team decision 2): a row is identified by product_id + screw_point_id + status.
 - key not stored yet                → insert
 - key stored with identical values  → skip, count as duplicate
@@ -57,16 +63,28 @@ FLOAT_COLUMNS = {
     "angle_actual_deg",
 }
 
+# Status 10 = first attempt, 00 = final result (07_Datenbeschreibung.md).
+VALID_STATUSES = {"10", "00"}
+
 Key = tuple[str, str, str]  # (product_id, screw_point_id, status)
+
+
+class ImportRejected(Exception):
+    """A file or row that cannot be imported; reason is a stable code (team decision 3)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass
 class CsvRow:
-    """One row read from a CSV file."""
+    """One row read from a CSV file: either converted values or the reason it was rejected."""
 
     line: int  # line number in the file (line 1 is the header)
     raw: str  # the row as delivered (its values joined with ";")
-    values: dict  # converted values, one per CSV column
+    values: dict | None = None  # converted values, one per CSV column
+    error: str | None = None  # reason code if the row cannot be imported
 
 
 def import_csv_file(db: Session, path: Path) -> ImportRun:
@@ -75,13 +93,23 @@ def import_csv_file(db: Session, path: Path) -> ImportRun:
     db.add(run)
     db.flush()  # INSERT now so run.id exists for the rows below (still inside the transaction)
 
-    rows = read_rows(path)
-    known = existing_rows(db, {row.values["product_id"] for row in rows})
+    try:
+        rows = read_rows(path)
+    except ImportRejected as problem:  # the whole file: nothing is imported
+        run.error = problem.reason
+        db.commit()
+        return run
+
+    valid = [row for row in rows if row.values is not None]
+    known = existing_rows(db, {row.values["product_id"] for row in valid})
 
     new_rows = []
     rejected = []
     duplicates = 0
     for row in rows:
+        if row.error is not None:  # failed validation (decision 3)
+            rejected.append(rejection(run, row, row.error))
+            continue
         key = (row.values["product_id"], row.values["screw_point_id"], row.values["status"])
         if key not in known:
             known[key] = row.values  # later rows with this key are compared against this one
@@ -89,14 +117,7 @@ def import_csv_file(db: Session, path: Path) -> ImportRun:
         elif known[key] == row.values:
             duplicates += 1
         else:
-            rejected.append(
-                ImportRejectedRow(
-                    import_run_id=run.id,
-                    source_line=row.line,
-                    reason="duplicate_conflict",
-                    raw_line=row.raw,
-                )
-            )
+            rejected.append(rejection(run, row, "duplicate_conflict"))
 
     if new_rows:
         db.execute(insert(ScrewResult), new_rows)  # one bulk insert, like Model::insert($rows)
@@ -110,31 +131,52 @@ def import_csv_file(db: Session, path: Path) -> ImportRun:
 
 
 def read_rows(path: Path) -> list[CsvRow]:
-    """Read and convert all rows of a CSV file; each row keeps its line number and raw text."""
+    """Read all rows of a CSV file. Raises ImportRejected("invalid_header") for a wrong header."""
     rows = []
     with path.open(encoding="utf-8-sig", newline="") as file:  # utf-8-sig strips the BOM
         reader = csv.reader(file, delimiter=";")
-        header = next(reader)
+        header = next(reader, None)  # None for an empty file
+        if header != CSV_COLUMNS:
+            raise ImportRejected("invalid_header")
         for values in reader:
-            rows.append(
-                CsvRow(
-                    line=reader.line_num,  # real line number in the file
-                    raw=";".join(values),
-                    values=parse_row(dict(zip(header, values))),
-                )
-            )
+            row = CsvRow(line=reader.line_num, raw=";".join(values))  # real line number
+            try:
+                row.values = parse_row(values)
+            except ImportRejected as problem:
+                row.error = problem.reason
+            rows.append(row)
     return rows
 
 
-def parse_row(raw: dict[str, str]) -> dict:
-    """Convert the text values of one CSV row; codes stay text."""
-    row: dict = dict(raw)
-    row["production_timestamp"] = datetime.fromisoformat(raw["production_timestamp"])
-    for column in INT_COLUMNS:
-        row[column] = int(raw[column])
-    for column in FLOAT_COLUMNS:
-        row[column] = float(raw[column].replace(",", "."))  # decimal comma
+def parse_row(values: list[str]) -> dict:
+    """Check and convert one CSV row; codes stay text. Raises ImportRejected with the reason."""
+    if len(values) != len(CSV_COLUMNS):
+        raise ImportRejected("field_count")
+    if any(value.strip() == "" for value in values):
+        raise ImportRejected("missing_value")
+
+    row: dict = dict(zip(CSV_COLUMNS, values))
+    try:
+        row["production_timestamp"] = datetime.fromisoformat(row["production_timestamp"])
+    except ValueError:
+        raise ImportRejected("invalid_timestamp") from None
+    try:
+        for column in INT_COLUMNS:
+            row[column] = int(row[column])
+        for column in FLOAT_COLUMNS:
+            row[column] = float(row[column].replace(",", "."))  # decimal comma
+    except ValueError:
+        raise ImportRejected("invalid_number") from None
+    if row["status"] not in VALID_STATUSES:
+        raise ImportRejected("invalid_status")
     return row
+
+
+def rejection(run: ImportRun, row: CsvRow, reason: str) -> ImportRejectedRow:
+    """A rejected row with its line number, raw text and reason code."""
+    return ImportRejectedRow(
+        import_run_id=run.id, source_line=row.line, reason=reason, raw_line=row.raw
+    )
 
 
 def existing_rows(db: Session, product_ids: set[str]) -> dict[Key, dict]:

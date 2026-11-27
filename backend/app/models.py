@@ -38,6 +38,7 @@ class ImportRun(Base):
     rows_inserted: Mapped[int] = mapped_column(default=0)
     duplicates: Mapped[int] = mapped_column(default=0)
     rejected: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None]  # "invalid_header" if the whole file was rejected, else empty
 
 
 class ImportRejectedRow(Base):
