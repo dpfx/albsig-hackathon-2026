@@ -182,7 +182,7 @@
 	<span class="text-[11px] text-muted tabular-nums">{formatInt(row.events[metric])}</span>
 {/snippet}
 
-<section class="border border-line bg-surface" aria-labelledby="compare-title">
+<section class="relative border border-line bg-surface" aria-labelledby="compare-title">
 	<header class="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
 		<h2 id="compare-title" class="text-table font-semibold">{m.compare_title()}</h2>
 		<div class="flex" role="group" aria-label={m.compare_title()}>
@@ -197,13 +197,6 @@
 				</button>
 			{/each}
 		</div>
-		{#if comparison.loading}
-			<span
-				class="ml-auto size-2 animate-pulse bg-brand"
-				role="status"
-				aria-label={m.chart_loading()}
-			></span>
-		{/if}
 	</header>
 
 	{#if comparison.failed}
@@ -308,6 +301,19 @@
 					{/each}
 				</tbody>
 			</table>
+		</div>
+	{/if}
+	{#if comparison.loading}
+		<div
+			class="absolute inset-0 z-20 flex items-start justify-center bg-surface/70 pt-6"
+			role="status"
+		>
+			<span
+				class="flex items-center gap-2 border border-line bg-surface px-3 py-1.5 text-table text-ink-2"
+			>
+				<span class="size-2 animate-pulse bg-brand" aria-hidden="true"></span>
+				{m.chart_loading()}
+			</span>
 		</div>
 	{/if}
 </section>

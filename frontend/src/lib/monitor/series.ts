@@ -38,6 +38,7 @@ export type SeriesKey =
 	| 'angle_zones'
 	| 'n'
 	| 'alarms'
+	| 'findings'
 	| 'reference_period';
 
 export type Visibility = Record<SeriesKey, boolean>;
@@ -83,6 +84,11 @@ export const PANEL_LEGEND: Record<PanelKey, LegendItem[]> = {
 			key: 'alarms',
 			label: m.legend_alarms,
 			swatch: { kind: 'area', color: 'rgba(223, 0, 41, 0.15)', border: COLORS.critical }
+		},
+		{
+			key: 'findings',
+			label: m.legend_findings,
+			swatch: { kind: 'area', color: 'rgba(0, 99, 176, 0.12)', border: COLORS.info }
 		},
 		{
 			key: 'reference_period',

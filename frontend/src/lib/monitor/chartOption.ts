@@ -3,6 +3,7 @@ import {
 	type Alarm,
 	type Finding,
 	findingsOf,
+	metricText,
 	severitySymbol,
 	severityTexts,
 	statusTexts
@@ -51,6 +52,8 @@ export interface ChartInput {
 	torque: Process | undefined;
 	angle: Process | undefined;
 	alarms: Alarm[];
+	/** All findings of the new data (GET /api/findings), incl. "info" that never becomes an alarm. */
+	findings: Schemas['FindingOut'][];
 	screwPoint: string | null;
 	/** Selection shown in every panel title, e.g. "A-FS-21 · WT 230". */
 	scope: string;
@@ -271,7 +274,9 @@ function addQuality(ctx: PanelContext) {
 			})
 		);
 
-	addContextAreas(ctx, right, (finding) => finding.metric === 'rework');
+	// Without a selected screw point the quality panel is the overview: it also marks the active
+	// torque/angle alarms of all screw points (their own panels need a screw point).
+	addContextAreas(ctx, right, (finding) => finding.metric === 'rework', input.screwPoint === null);
 }
 
 function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle') {
@@ -475,7 +480,12 @@ function addVolume(ctx: PanelContext) {
  * metric, for the selected screw point (or all screw points for the rework rate), in the colour
  * of its own severity with symbol and text. The area's name carries alarm id and finding index.
  */
-function addContextAreas(ctx: PanelContext, y: number, ofPanel: (finding: Finding) => boolean) {
+function addContextAreas(
+	ctx: PanelContext,
+	y: number,
+	ofPanel: (finding: Finding) => boolean,
+	overview = false
+) {
 	const { input, index } = ctx;
 	if (input.visible.reference_period && input.referencePeriod) {
 		ctx.series.push(
@@ -489,16 +499,25 @@ function addContextAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 		);
 	}
 
+	addFindingAreas(ctx, y, ofPanel);
+
 	if (!input.visible.alarms) return;
 	const areas: Obj[][] = [];
 	for (const alarm of input.alarms) {
 		findingsOf(alarm).forEach((finding, i) => {
+			if (!finding.onset_started) return;
+			const selected = alarm.id === input.selectedAlarmId;
+			if (overview && finding.metric !== 'rework' && alarm.status !== 'resolved') {
+				// e.g. "▲ #4 Kritisch · A-FS-7 Drehmoment": where to look, a click opens it
+				const where = `${finding.screw_point_ids.join(', ')} ${metricText(finding.metric)}`;
+				areas.push(alarmArea(alarm, finding, i, selected, where));
+				return;
+			}
 			const forPoint =
 				input.screwPoint === null
 					? finding.metric === 'rework'
 					: finding.screw_point_ids.includes(input.screwPoint);
-			if (finding.onset_started && ofPanel(finding) && forPoint)
-				areas.push(alarmArea(alarm, finding, i, alarm.id === input.selectedAlarmId));
+			if (ofPanel(finding) && forPoint) areas.push(alarmArea(alarm, finding, i, selected));
 		});
 	}
 	if (!areas.length) return;
@@ -507,7 +526,69 @@ function addContextAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 	);
 }
 
-function alarmArea(alarm: Alarm, finding: Finding, i: number, selected: boolean): Obj[] {
+/**
+ * Findings that are not (yet) part of an alarm, e.g. "info" (a level between the info and the
+ * warning line) or a warning seen on one day only: drawn like alarms but lighter, in the colour
+ * of their severity, labelled "Befund". Not clickable (there is no alarm to open).
+ */
+function addFindingAreas(ctx: PanelContext, y: number, ofPanel: (finding: Finding) => boolean) {
+	const { input, index } = ctx;
+	if (!input.visible.findings) return;
+	const inAlarm = (f: Schemas['FindingOut']) =>
+		input.alarms.some((alarm) =>
+			findingsOf(alarm).some(
+				(a) => a.kind === f.kind && a.metric === f.metric && a.screw_point_ids.includes(f.group)
+			)
+		);
+	const areas = input.findings
+		.filter((f) => f.onset && !inAlarm(f))
+		.filter((f) =>
+			input.screwPoint === null ? f.metric === 'rework' : f.group === input.screwPoint
+		)
+		.filter((f) => ofPanel({ metric: f.metric } as Finding))
+		.map((f) => {
+			const color =
+				f.severity === 'info'
+					? COLORS.info
+					: f.severity === 'critical'
+						? COLORS.critical
+						: COLORS.warning;
+			const text = f.severity === 'info' ? m.zone_info() : severityTexts[f.severity]();
+			return [
+				{
+					xAxis: dayStart(f.onset!.started),
+					itemStyle: {
+						color: hexAlpha(color, 0.08),
+						borderColor: color,
+						borderType: 'dashed',
+						borderWidth: 1
+					},
+					label: {
+						show: true,
+						position: 'insideTopLeft',
+						formatter: m.chart_finding_label({ severity: text }),
+						color: color === COLORS.warning ? COLORS.ink : '#FFFFFF',
+						backgroundColor: color,
+						padding: [2, 4],
+						fontSize: 11
+					}
+				},
+				{ xAxis: dayStart(f.onset!.detected) + DAY_MS }
+			];
+		});
+	if (!areas.length) return;
+	ctx.series.push(
+		helperSeries(`findings-${index}`, index, y, { markArea: { silent: true, data: areas } })
+	);
+}
+
+function alarmArea(
+	alarm: Alarm,
+	finding: Finding,
+	i: number,
+	selected: boolean,
+	where?: string
+): Obj[] {
 	const resolved = alarm.status === 'resolved';
 	const color = resolved
 		? COLORS.muted
@@ -528,7 +609,7 @@ function alarmArea(alarm: Alarm, finding: Finding, i: number, selected: boolean)
 			label: {
 				show: true,
 				position: 'insideTopLeft',
-				formatter: `${symbol} #${alarm.id} ${state}`,
+				formatter: `${symbol} #${alarm.id} ${state}${where ? ` · ${where}` : ''}`,
 				color: color === COLORS.warning ? COLORS.ink : '#FFFFFF',
 				backgroundColor: color,
 				padding: [2, 4],

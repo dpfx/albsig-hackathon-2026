@@ -28,7 +28,7 @@
 	 */
 
 	const POLL_MS = 30_000; // new deliveries and alarms arrive during the day
-	const DEFAULT_DAYS = 91; // first view: the last three months of data
+	const FALLBACK_DAYS = 91; // first view without a reference: the last three months
 
 	// --- Data that is polled: filter values (incl. data period) and alarms ---------------------
 	let options = $state.raw<Schemas['FilterOptions'] | null>(null);
@@ -76,17 +76,36 @@
 		return days === null ? bounds : clamp([bounds[1] - days * DAY_MS, bounds[1]], bounds);
 	}
 
+	/** All new data after the reference period (the default view: the reference is what the
+	 * KPIs compare against, so it should not be part of the compared window). */
+	function sinceReference(filters: Schemas['FilterOptions'], bounds: [number, number]) {
+		const end = filters.reference_period
+			? dayStart(filters.reference_period.period_to) + DAY_MS
+			: null;
+		return end !== null && end < bounds[1]
+			? clamp([end, bounds[1]], bounds)
+			: lastDays(FALLBACK_DAYS, bounds);
+	}
+
+	function preset(choice: 'since_reference' | number | null) {
+		if (!extent || !options) return;
+		range =
+			choice === 'since_reference' ? sinceReference(options, extent) : lastDays(choice, extent);
+	}
+
 	async function refresh() {
 		try {
 			const [filters, alarmList] = await Promise.all([
 				unwrap(api.GET('/api/filters')),
 				unwrap(api.GET('/api/alarms'))
 			]);
+			// Backend back after an outage: reload everything that failed meanwhile.
+			if (unreachable) reloadKey += 1;
 			unreachable = false;
 			if (JSON.stringify(filters) !== JSON.stringify(options)) {
 				const before = extentOf(options);
 				const after = extentOf(filters);
-				if (after && !range) range = lastDays(DEFAULT_DAYS, after);
+				if (after && !range) range = sinceReference(filters, after);
 				// Following the newest data: if the window ended at the old end, move it to the new end.
 				else if (after && before && range && range[1] >= before[1] - DAY_MS && after[1] > before[1])
 					range = clamp([after[1] - (range[1] - range[0]), after[1]], after);
@@ -143,6 +162,14 @@
 		return () => unwrap(api.GET('/api/kpi', { params: { query } }));
 	});
 
+	// Findings of the new data, incl. "info" that never becomes an alarm (drawn in the chart).
+	const findings = new Resource(() => {
+		if (!options?.period) return null;
+		void dataVersion;
+		void reloadKey;
+		return () => unwrap(api.GET('/api/findings'));
+	});
+
 	const alarmDetail = new Resource(() => {
 		const id = selectedAlarmId;
 		void alarms; // reload after polling or acknowledging
@@ -173,6 +200,7 @@
 			torque: matches(torque.value),
 			angle: matches(angle.value),
 			alarms,
+			findings: findings.value ?? [],
 			screwPoint,
 			scope: [
 				screwPoint ?? m.chart_scope_all(),
@@ -282,7 +310,7 @@
 		granularity = 'day';
 		visible = defaultVisibility();
 		selectedAlarmId = null;
-		if (extent) range = lastDays(DEFAULT_DAYS, extent);
+		preset('since_reference');
 	}
 </script>
 
@@ -303,7 +331,7 @@
 			to={toDay ?? ''}
 			onrange={(from, to) =>
 				extent && (range = clamp([dayStart(from), dayStart(to) + DAY_MS], extent))}
-			onpreset={(days) => extent && (range = lastDays(days, extent))}
+			onpreset={preset}
 			onreset={reset}
 			canReset={filtered}
 		/>
@@ -323,16 +351,30 @@
 		<div class="flex min-w-0 flex-1 flex-col gap-3">
 			<section class="flex flex-1 flex-col border border-line bg-surface">
 				<h1 class="sr-only">{m.nav_monitoring()}</h1>
-				<KpiStrip summary={kpiSummary.value} loading={kpiSummary.loading} />
+				<KpiStrip
+					summary={kpiSummary.value}
+					loading={kpiSummary.loading}
+					failed={kpiSummary.failed}
+					overlapsReference={!!range && !!referencePeriod && range[0] < referencePeriod[1]}
+				/>
 
 				<div
 					class="relative flex-1"
 					style:min-height="{chartMinHeight}px"
 					bind:clientHeight={chartHeight}
 				>
+					<!-- While new data loads, the old values stay underneath but are clearly covered. -->
 					{#if loading}
-						<div class="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-brand" role="status">
-							<span class="sr-only">{m.chart_loading()}</span>
+						<div
+							class="absolute inset-0 z-20 flex items-start justify-center bg-surface/70 pt-6"
+							role="status"
+						>
+							<span
+								class="flex items-center gap-2 border border-line bg-surface px-3 py-1.5 text-table text-ink-2"
+							>
+								<span class="size-2 animate-pulse bg-brand" aria-hidden="true"></span>
+								{m.chart_loading()}
+							</span>
 						</div>
 					{/if}
 
@@ -367,7 +409,7 @@
 
 			<GroupTable
 				filters={{ ...baseQuery, date_from: fromDay ?? undefined, date_to: toDay ?? undefined }}
-				{dataVersion}
+				dataVersion={dataVersion + reloadKey}
 				onselect={selectGroup}
 			/>
 		</div>

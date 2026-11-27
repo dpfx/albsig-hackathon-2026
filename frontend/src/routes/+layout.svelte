@@ -15,6 +15,8 @@
 
 	const navigation = [
 		{ href: resolve('/'), label: m.nav_monitoring() },
+		{ href: resolve('/daten'), label: m.nav_data() },
+		{ href: resolve('/einstellungen'), label: m.nav_settings() },
 		{ href: resolve('/api-docs'), label: m.nav_api_docs() }
 	];
 
