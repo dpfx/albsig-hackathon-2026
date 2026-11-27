@@ -166,6 +166,23 @@ def import_file(db: Session, path: Path) -> ImportRun:
     return run
 
 
+def data_version(db: Session) -> tuple[int, datetime] | None:
+    """The current state of screw_results, e.g. as part of a cache key; None before any import.
+
+    Only the import writes screw_results, and rows are never changed or deleted, so the latest
+    import that added rows identifies the data. Imports without new rows (only duplicates, a
+    rejected file) keep the version. started_at keeps it unique after `make reset-db`, when the
+    ids start at 1 again. One small query on import_runs (a few rows), about 1 ms.
+    """
+    latest = db.execute(
+        select(ImportRun.id, ImportRun.started_at)
+        .where(ImportRun.rows_inserted > 0)
+        .order_by(ImportRun.id.desc())
+        .limit(1)
+    ).first()
+    return (latest.id, latest.started_at) if latest else None
+
+
 def read_rows(path: Path) -> list[ImportRow]:
     """Read all rows of a CSV or Excel file. Raises ImportRejected("invalid_header")."""
     lines = xlsx_lines(path) if path.suffix == ".xlsx" else csv_lines(path)

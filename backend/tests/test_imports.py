@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from sqlalchemy import func, select
 
 from app.models import ImportRejectedRow, ImportRun, ScrewResult
-from app.services.imports import import_file
+from app.services.imports import data_version, import_file
 
 # The 22 columns in the order of the delivered August file.
 HEADER = (
@@ -249,3 +249,39 @@ def test_xlsx_rows_equal_to_csv_rows_count_as_duplicates(db, tmp_path):
     run = import_file(db, write_xlsx(tmp_path, XLSX_ROWS))
 
     assert (run.rows_read, run.rows_inserted, run.duplicates, run.rejected) == (2, 0, 2, 0)
+
+
+# Data version (e.g. for caches): changes exactly when screw_results gets new rows.
+
+
+def test_data_version_is_none_before_any_import(db):
+    assert data_version(db) is None
+
+
+def test_data_version_identifies_the_latest_import_with_new_rows(db, tmp_path):
+    run = import_file(db, write_csv(tmp_path, ROWS))
+
+    assert data_version(db) == (run.id, run.started_at)
+
+
+def test_data_version_stays_when_an_import_adds_no_rows(db, tmp_path):
+    path = write_csv(tmp_path, ROWS)
+    import_file(db, path)
+    before = data_version(db)
+    empty = tmp_path / "empty.csv"
+    empty.write_text("", encoding="utf-8")
+
+    import_file(db, path)  # only duplicates
+    import_file(db, empty)  # rejected file
+
+    assert data_version(db) == before
+
+
+def test_data_version_changes_when_new_rows_arrive(db, tmp_path):
+    import_file(db, write_csv(tmp_path, ROWS))
+    before = data_version(db)
+    wave = [row.replace("PRODUCT-T001", "PRODUCT-T002") for row in ROWS]
+
+    import_file(db, write_csv(tmp_path, wave, name="wave.csv"))
+
+    assert data_version(db) != before
