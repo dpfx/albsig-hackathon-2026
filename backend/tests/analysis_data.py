@@ -1,0 +1,81 @@
+"""Invented screw cases for the analysis tests, stored directly through the db fixture.
+
+A screw case is two rows: status "10" (first attempt) and "00" (final result), like the delivered
+data. Real data never goes into git.
+"""
+
+from datetime import datetime
+
+from app.models import ImportRun, ScrewResult
+
+REFERENCE_BATCH = "historical_2026_08"
+
+
+def add_case(
+    db,
+    *,
+    product_id: str,
+    timestamp: datetime,
+    screw_point_id: str = "A-FS-8",
+    attempt_count: int = 1,
+    final_flags: tuple[str, str, str] = ("I", "00", "00"),
+    first_plc_status: str = "I",
+    torque: float = 12.0,
+    angle: float = 47.0,
+    batch: str = REFERENCE_BATCH,
+    variant: str = "FS-TEST-01",
+    carrier: str = "201",
+    station: str = "50",
+):
+    """final_flags = (plc_status, torque_status, angle_status) of the status-00 row."""
+    run = db.query(ImportRun).first()
+    if run is None:
+        run = ImportRun(file_name="test.csv")
+        db.add(run)
+        db.flush()
+    common = dict(
+        import_run_id=run.id,
+        source_line=0,
+        production_timestamp=timestamp,
+        ingestion_batch=batch,
+        product_id=product_id,
+        product_variant=variant,
+        fixture_carrier=carrier,
+        screw_point_id=screw_point_id,
+        position_number=8,
+        station=station,
+        station_plc="0" + station,
+        description="Test joint",
+        attempt_count=attempt_count,
+        torque_min_nm=10.2,
+        torque_max_nm=13.8,
+        angle_min_deg=10,
+        angle_max_deg=200,
+    )
+    first_ok = attempt_count == 1
+    db.add(
+        ScrewResult(
+            **common,
+            sequence_number=1,
+            status="10",
+            plc_status=first_plc_status,
+            torque_status="00" if first_ok else "01",
+            angle_status="00" if first_ok else "01",
+            torque_actual_nm=torque,
+            angle_actual_deg=angle,
+        )
+    )
+    plc, torque_status, angle_status = final_flags
+    db.add(
+        ScrewResult(
+            **common,
+            sequence_number=2,
+            status="00",
+            plc_status=plc,
+            torque_status=torque_status,
+            angle_status=angle_status,
+            torque_actual_nm=torque,
+            angle_actual_deg=angle,
+        )
+    )
+    db.commit()

@@ -4,7 +4,7 @@ FastAPI validates requests and responses against these classes and documents the
 OpenAPI spec (Swagger), from which the frontend's TypeScript types are generated.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -90,6 +90,107 @@ class RejectedRowOut(OrmModel):
         "invalid_status, product_mismatch or duplicate_conflict."
     )
     raw_line: str = Field(description="The row as delivered.")
+
+
+# --- Analysis -------------------------------------------------------------------------------
+# Rates are fractions between 0 and 1 (the frontend formats them as %); null = undefined (n = 0).
+
+
+class KpiValues(BaseModel):
+    n: int = Field(description="Completed screw cases (product_id + screw_point_id).")
+    fttq: float | None = Field(description="First attempt OK (attempt_count = 1) / n.")
+    rework_rate: float | None = Field(description="Reworked (attempt_count > 1) / n.")
+    final_nok_rate: float | None = Field(
+        description="Final row with any failure flag (plc_status N, torque/angle status 01) / n. "
+        "Team decision, not confirmed by the organisers."
+    )
+    period_from: datetime | None = Field(description="Earliest production time in the selection.")
+    period_to: datetime | None = Field(description="Latest production time in the selection.")
+
+
+class KpiSummary(BaseModel):
+    current: KpiValues
+    reference: KpiValues = Field(
+        description="Same filters except time, on the reference batch (August by default)."
+    )
+
+
+class KpiPoint(BaseModel):
+    period_start: date = Field(description="Calendar day, or the Monday of the ISO week.")
+    n: int
+    fttq: float | None
+    rework_rate: float | None
+    final_nok_rate: float | None
+
+
+class GroupRateOut(BaseModel):
+    group: str
+    events: int
+    n: int
+    rate: float | None
+    sufficient: bool = Field(description="n >= 30: enough cases for a comparison (team assumption).")
+
+
+class GroupComparisonOut(BaseModel):
+    events: int
+    n: int
+    rate: float | None = Field(description="Weighted overall rate: all events / all cases.")
+    groups: list[GroupRateOut]
+
+
+class StatsOut(BaseModel):
+    n: int
+    mean: float | None
+    median: float | None
+    stddev: float | None = Field(description="Sample standard deviation; null for n < 2.")
+
+
+class ProcessPoint(StatsOut):
+    period_start: date = Field(description="Calendar day, or the Monday of the ISO week.")
+
+
+class Limits(BaseModel):
+    min: float
+    max: float
+
+
+class Band(BaseModel):
+    lower: float
+    upper: float
+
+
+class ProcessTimeseries(BaseModel):
+    """Torque or angle of one screw point over time. Measurements: first attempts without aborts."""
+
+    screw_point_id: str
+    metric: Literal["torque", "angle"]
+    unit: str = Field(description="Nm or °")
+    limits: Limits | None = Field(description="Technical min/max of the screw point.")
+    reference: StatsOut = Field(description="August reference of this screw point.")
+    band: Band | None = Field(
+        description="Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s."
+    )
+    points: list[ProcessPoint]
+
+
+class OnsetOut(BaseModel):
+    started: date = Field(description="First day of the current deviating run (estimated start).")
+    detected: date = Field(description="Latest day of the run (when it was detected).")
+    periods: int
+
+
+class FindingOut(BaseModel):
+    """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
+
+    kind: Literal["mean_shift", "spread_increase"]
+    group: str = Field(description="Screw point.")
+    metric: Literal["torque", "angle"]
+    severity: Literal["warning", "critical"]
+    params: dict[str, float | int | None] = Field(
+        description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
+        "spread_increase: ratio, reference_stddev/_n, current_stddev/_n."
+    )
+    onset: OnsetOut | None = Field(description="Estimated start (mean shifts only).")
 
 
 # --- EXAMPLE --------------------------------------------------------------------------------

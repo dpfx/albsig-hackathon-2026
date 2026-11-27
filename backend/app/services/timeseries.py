@@ -39,23 +39,36 @@ def descriptive_stats(values: Sequence[float]) -> Stats:
     )
 
 
-def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:
-    """Measurements used for process statistics (team decision 27.11.).
+def is_process_measurement(*, status: str, plc_status: str) -> bool:
+    """Rows used for process statistics (team decision 27.11.).
 
     Only first attempts (status "10"), so every screw case counts once and first and repeat
     attempts are not mixed (Lernleitfaden 05). Aborted attempts (plc_status "N") are left out:
     they carry placeholder values such as 999.99° (TASK.md B11), not a measurement.
     """
-    return [row[field] for row in rows if row["status"] == "10" and row["plc_status"] != "N"]
+    return status == "10" and plc_status != "N"
 
 
-def bucket_stats(
-    points: Iterable[tuple[datetime, float]], granularity: Literal["day", "week"]
-) -> list[Bucket]:
-    """Stats per calendar day or ISO week (the week starts on Monday), sorted by period."""
+def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:
+    return [
+        row[field]
+        for row in rows
+        if is_process_measurement(status=row["status"], plc_status=row["plc_status"])
+    ]
+
+
+Granularity = Literal["day", "week"]
+
+
+def period_start(timestamp: datetime, granularity: Granularity) -> date:
+    """Calendar day, or the Monday of the ISO week."""
+    day = timestamp.date()
+    return day - timedelta(days=day.weekday()) if granularity == "week" else day
+
+
+def bucket_stats(points: Iterable[tuple[datetime, float]], granularity: Granularity) -> list[Bucket]:
+    """Stats per calendar day or ISO week, sorted by period."""
     grouped: dict[date, list[float]] = defaultdict(list)
     for timestamp, value in points:
-        day = timestamp.date()
-        start = day - timedelta(days=day.weekday()) if granularity == "week" else day
-        grouped[start].append(value)
+        grouped[period_start(timestamp, granularity)].append(value)
     return [Bucket(period_start=start, stats=descriptive_stats(grouped[start])) for start in sorted(grouped)]

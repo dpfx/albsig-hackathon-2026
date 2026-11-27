@@ -1,0 +1,98 @@
+"""GET /api/process/timeseries and GET /api/findings (torque/angle against the August reference)."""
+
+from datetime import datetime
+
+import pytest
+
+from tests.analysis_data import add_case
+
+
+def add_reference(db, n=30, angle_low=40.0, angle_high=50.0):
+    """August: angle alternates 40/50 -> mean 45, s = 5 * sqrt(n/(n-1)) (5.085 for n = 30)."""
+    for i in range(n):
+        add_case(
+            db,
+            product_id=f"R{i}",
+            timestamp=datetime(2026, 8, 3 + i % 3, 10),
+            angle=angle_low if i % 2 else angle_high,
+        )
+
+
+def add_september(db, angles, days=3):
+    for i, angle in enumerate(angles):
+        add_case(db, product_id=f"S{i}", timestamp=datetime(2026, 9, 1 + i % days, 10), angle=angle, batch="wave_1")
+
+
+def test_process_timeseries_has_points_limits_and_reference_band(client, db):
+    add_reference(db)
+    add_case(db, product_id="S1", timestamp=datetime(2026, 9, 1, 8), angle=60, batch="wave_1")
+    add_case(db, product_id="S1", timestamp=datetime(2026, 9, 1, 8), angle=999.99, screw_point_id="A-FS-9", batch="wave_1")
+
+    body = client.get(
+        "/api/process/timeseries",
+        params={"screw_point_id": "A-FS-8", "metric": "angle", "date_from": "2026-09-01"},
+    ).json()
+
+    assert body["unit"] == "°"
+    assert body["limits"] == {"min": 10, "max": 200}
+    assert body["reference"]["n"] == 30
+    assert body["reference"]["mean"] == 45
+    assert body["reference"]["stddev"] == pytest.approx(5.085, abs=0.001)
+    # Referenzband = Mittelwert ± 2 s (ab 2 s gilt eine Verschiebung als "critical").
+    assert body["band"]["lower"] == pytest.approx(45 - 2 * 5.085, abs=0.01)
+    assert body["band"]["upper"] == pytest.approx(45 + 2 * 5.085, abs=0.01)
+    assert [(p["period_start"], p["n"], p["mean"]) for p in body["points"]] == [("2026-09-01", 1, 60)]
+
+
+def test_process_timeseries_leaves_out_aborted_first_attempts(client, db):
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), angle=45)
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), angle=999.99, first_plc_status="N", attempt_count=2)
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "angle"}).json()
+
+    assert body["points"][0]["n"] == 1
+    assert body["points"][0]["mean"] == 45
+
+
+def test_process_timeseries_needs_a_screw_point(client, db):
+    assert client.get("/api/process/timeseries", params={"metric": "angle"}).status_code == 422
+
+
+def test_findings_report_a_mean_shift_with_its_onset(client, db):
+    add_reference(db)
+    add_september(db, [58.0 if i % 2 else 62.0 for i in range(30)])
+
+    findings = client.get("/api/findings").json()
+
+    assert len(findings) == 1
+    finding = findings[0]
+    assert (finding["kind"], finding["group"], finding["metric"]) == ("mean_shift", "A-FS-8", "angle")
+    assert finding["severity"] == "critical"
+    assert finding["params"]["delta"] == 15
+    assert finding["params"]["delta_sd"] == pytest.approx(15 / 5.085, abs=0.01)
+    assert finding["params"]["reference_n"] == 30
+    assert finding["params"]["current_n"] == 30
+    assert finding["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3}
+
+
+def test_findings_are_empty_when_nothing_changed(client, db):
+    add_reference(db)
+    add_september(db, [40.0 if i % 2 else 50.0 for i in range(30)])
+
+    assert client.get("/api/findings").json() == []
+
+
+def test_findings_without_new_data_are_empty(client, db):
+    add_reference(db)
+
+    assert client.get("/api/findings").json() == []
+
+
+def test_findings_report_a_spread_increase(client, db):
+    add_reference(db)
+    add_september(db, [25.0 if i % 2 else 65.0 for i in range(30)])
+
+    findings = client.get("/api/findings").json()
+
+    assert [(f["kind"], f["severity"]) for f in findings] == [("spread_increase", "critical")]
+    assert findings[0]["onset"] is None
