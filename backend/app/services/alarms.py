@@ -3,8 +3,8 @@
 Rules (team decision 27.11., documented in TASK.md question 13):
 - Findings of the same kind, metric and direction at the same station become ONE alarm with the
   list of affected screw points (related events combined, §12; e.g. A-FS-23 + A-FS-24, B14).
-- A mean shift only counts while it is ongoing: the latest day with enough cases still deviates
-  (an onset exists). A spread increase counts while it is found.
+- A finding only counts while it is ongoing: the latest day with at least 5 cases still deviates
+  (mean shift) or still spreads at least 1.5 times as much as the reference (spread increase).
 - An alarm that is still found is updated, never created again (Lernleitfaden 07: ongoing
   anomalies are not reported as new alarms). Its status (open / acknowledged) stays.
 - An active alarm that is no longer found is resolved automatically. If the problem comes back,
@@ -63,8 +63,8 @@ def group_findings(
 ) -> list[AlarmCandidate]:
     grouped: dict[AlarmKey, list[tuple[ChangeFinding, Onset | None]]] = defaultdict(list)
     for finding, onset in findings:
-        if finding.kind == "mean_shift" and onset is None:
-            continue  # shift is over: the latest day is back to normal
+        if onset is None:
+            continue  # over: the latest day with enough cases is back to normal
         key = (finding.kind, finding.metric, stations.get(finding.group, "?"), _direction(finding))
         grouped[key].append((finding, onset))
 

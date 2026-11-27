@@ -9,7 +9,12 @@ from datetime import date
 
 import pytest
 
-from app.services.change_detection import detect_mean_shift, detect_spread_increase, estimate_onset
+from app.services.change_detection import (
+    detect_mean_shift,
+    detect_spread_increase,
+    estimate_onset,
+    estimate_spread_onset,
+)
 from app.services.timeseries import Bucket, Stats
 
 
@@ -132,3 +137,24 @@ def test_trailing_periods_with_too_few_cases_are_skipped():
     assert onset.started == date(2026, 9, 2)
     assert onset.detected == date(2026, 9, 3)
     assert onset.periods == 2
+
+
+def _spread_day(day: int, stddev: float, n: int = 50) -> Bucket:
+    return Bucket(period_start=date(2026, 9, day), stats=Stats(n=n, mean=45, median=45, stddev=stddev))
+
+
+def test_spread_onset_is_the_first_day_of_the_current_run_with_elevated_spread():
+    # Referenz s = 2; erhöht ab Faktor 1,5, also s >= 3.
+    reference = Stats(n=2000, mean=45, median=45, stddev=2)
+    buckets = [_spread_day(1, 2.1), _spread_day(2, 3.5), _spread_day(3, 4.0)]
+
+    onset = estimate_spread_onset(buckets, reference)
+
+    assert (onset.started, onset.detected, onset.periods) == (date(2026, 9, 2), date(2026, 9, 3), 2)
+
+
+def test_no_spread_onset_when_the_latest_day_is_calm_again():
+    reference = Stats(n=2000, mean=45, median=45, stddev=2)
+    buckets = [_spread_day(1, 6.0), _spread_day(2, 2.2), _spread_day(3, 2.0, n=3)]
+
+    assert estimate_spread_onset(buckets, reference) is None

@@ -30,7 +30,10 @@ def test_kpi_of_the_lernleitfaden_example(client, db):
         "fttq": 0.5,
         "rework_rate": 0.5,
         "final_nok_rate": 0.25,
-        "final_nok_reasons": {"torque": 1},
+        # W003: torque_status 01 bei 12 Nm innerhalb 10,2-13,8 Nm -> Flag ohne Richtung (B10).
+        "final_nok_reasons": {"torque_flag": 1},
+        # W002/W003: Erstversuch mit beiden Flags 01, Werte innerhalb der Grenzen.
+        "rework_reasons": {"angle_flag": 2, "torque_flag": 2},
         "period_from": "2026-08-03T10:00:00",
         "period_to": "2026-08-06T10:00:00",
     }
@@ -86,6 +89,7 @@ def test_kpi_of_an_empty_selection_is_undefined(client, db):
         "rework_rate": None,
         "final_nok_rate": None,
         "final_nok_reasons": {},
+        "rework_reasons": {},
         "period_from": None,
         "period_to": None,
     }
@@ -152,14 +156,53 @@ def test_groups_are_sorted_in_natural_order(client, db):
     assert [g["group"] for g in body["groups"]] == ["A-FS-7", "A-FS-9", "A-FS-10"]
 
 
-def test_kpi_breaks_final_nok_down_by_reason(client, db):
-    # Ein Fall kann mehrere Gründe haben: Gründe zählen Fälle je Grund, nicht in Summe n.
-    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), final_flags=("N", "01", "01"), attempt_count=2)
-    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), final_flags=("I", "00", "01"))
+def test_kpi_breaks_final_nok_down_by_reason_and_direction(client, db):
+    # Grenzen im Helfer: 10,2-13,8 Nm, 10-200°. Ein Fall kann mehrere Gründe haben.
+    add_case(
+        db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), attempt_count=2,
+        final_flags=("N", "01", "01"), torque=0.2, angle=999.99,
+    )
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), final_flags=("I", "00", "01"), angle=8.5)
     add_case(db, product_id="P3", timestamp=datetime(2026, 8, 3, 10), final_flags=("V", "00", "00"))
     add_case(db, product_id="P4", timestamp=datetime(2026, 8, 3, 11), final_flags=("C", "00", "00"), attempt_count=2)
 
     current = client.get("/api/kpi").json()["current"]
 
     assert current["final_nok_rate"] == 0.75
-    assert current["final_nok_reasons"] == {"angle": 2, "plc_nio": 1, "plc_unconfirmed": 1, "torque": 1}
+    assert current["final_nok_reasons"] == {
+        "angle_low": 1,
+        "angle_no_value": 1,
+        "plc_nio": 1,
+        "plc_unconfirmed": 1,
+        "torque_low": 1,
+    }
+
+
+def test_kpi_explains_why_reworked_cases_failed_their_first_attempt(client, db):
+    # Typisch Station 120 im August: NIO, Drehmoment weit unter min, Winkel-Platzhalter.
+    add_case(
+        db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), attempt_count=2,
+        first_plc_status="N", first_torque=0.2, first_angle=999.99,
+    )
+    # A-FS-8-Muster: Winkel zu hoch.
+    add_case(
+        db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), attempt_count=2,
+        first_flags=("00", "01"), first_angle=250.0,
+    )
+    # B8: Nacharbeit, aber der Erstversuch trägt keine Kennung.
+    add_case(
+        db, product_id="P3", timestamp=datetime(2026, 8, 3, 10), attempt_count=2, first_flags=("00", "00")
+    )
+    add_case(db, product_id="P4", timestamp=datetime(2026, 8, 3, 11))
+
+    current = client.get("/api/kpi").json()["current"]
+
+    assert current["rework_rate"] == 0.75
+    assert current["rework_reasons"] == {
+        "angle_high": 1,
+        "angle_no_value": 1,
+        "plc_nio": 1,
+        "torque_low": 1,
+        "unexplained": 1,
+    }
+    assert current["final_nok_reasons"] == {}

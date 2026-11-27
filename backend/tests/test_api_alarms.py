@@ -138,3 +138,31 @@ def test_alarm_detail_lists_data_facts_as_possible_influences(client, db):
     assert {"field": "description", "values": ["New joint"]} in detail["influences"]
     assert {"field": "product_variant", "values": ["FS-NEW-01"]} in detail["influences"]
     assert all(i["field"] != "fixture_carrier" for i in detail["influences"])
+
+
+def test_alarm_detail_lists_other_limits_in_the_new_data(client, db):
+    add_reference(db)
+    add_wave(db, 1, 3, 58.0, 62.0)
+    for point in POINTS:
+        add_case(
+            db, product_id="X1", timestamp=datetime(2026, 9, 2, 9, 49), screw_point_id=point, station="120",
+            torque=121.0, torque_limits=(110, 145), angle_limits=(75, 105), batch="wave_1",
+        )
+    client.post("/api/alarms/evaluate")
+    alarm_id = client.get("/api/alarms").json()[0]["id"]
+
+    detail = client.get(f"/api/alarms/{alarm_id}").json()
+
+    assert detail["other_programs"] == [
+        {
+            "screw_point_id": point,
+            "torque_min": 110,
+            "torque_max": 145,
+            "angle_min": 75,
+            "angle_max": 105,
+            "n": 1,
+            "period_from": "2026-09-02T09:49:00",
+            "period_to": "2026-09-02T09:49:00",
+        }
+        for point in POINTS
+    ]

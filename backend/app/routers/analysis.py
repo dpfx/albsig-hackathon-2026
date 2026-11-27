@@ -36,10 +36,12 @@ from app.services.analysis import (
     kpis_by_period,
     kpis_of,
     load_cases,
-    load_limits,
     load_measurements_by_point,
-    nok_reason_counts,
+    reason_counts,
     reference_filters,
+    reference_program,
+    split_by_program,
+    summarize_programs,
 )
 from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
 
@@ -67,7 +69,8 @@ def kpi_values(cases: list[Case]) -> KpiValues:
         fttq=kpis.fttq,
         rework_rate=kpis.rework_rate,
         final_nok_rate=kpis.final_nok_rate,
-        final_nok_reasons=nok_reason_counts(cases),
+        final_nok_reasons=reason_counts(cases, "final_nok_reasons"),
+        rework_reasons=reason_counts(cases, "rework_reasons"),
         period_from=min(timestamps, default=None),
         period_to=max(timestamps, default=None),
     )
@@ -127,35 +130,37 @@ def get_process_timeseries(
 ):
     """Torque or angle of one screw point per day/week, with limits and the August reference band.
 
-    Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
+    Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11),
+    and only measurements with the reference program (same limits as in August). Measurements
+    with other limits are listed in `other_programs` instead (Lernleitfaden 05: same program).
     """
     filters.screw_point_id = screw_point_id
-    reference = descriptive_stats(
-        [
-            value
-            for _, value in load_measurements_by_point(
-                db, reference_filters(filters, reference_from, reference_to), metric, batch=REFERENCE_BATCH
-            ).get(screw_point_id, [])
-        ]
-    )
+    reference_measurements = load_measurements_by_point(
+        db, reference_filters(filters, reference_from, reference_to), metric, batch=REFERENCE_BATCH
+    ).get(screw_point_id, [])
     measurements = load_measurements_by_point(db, filters, metric).get(screw_point_id, [])
-    limits = load_limits(db, screw_point_id, metric)
+    program = reference_program(reference_measurements) or reference_program(measurements)
+    reference_values, _ = split_by_program(reference_measurements, program)
+    same, other = split_by_program(measurements, program)
+    reference = descriptive_stats([v for _, v in reference_values])
     band = (
         Band(lower=reference.mean - 2 * reference.stddev, upper=reference.mean + 2 * reference.stddev)
         if reference.stddev is not None
         else None
     )
+    limits = None
+    if program:
+        low, high = program[:2] if metric == "torque" else program[2:]
+        limits = Limits(min=low, max=high)
     return ProcessTimeseries(
         screw_point_id=screw_point_id,
         metric=metric,
         unit=UNITS[metric],
-        limits=Limits(min=limits[0], max=limits[1]) if limits else None,
+        limits=limits,
         reference=StatsOut(**vars(reference)),
         band=band,
-        points=[
-            ProcessPoint(period_start=b.period_start, **vars(b.stats))
-            for b in bucket_stats(measurements, granularity)
-        ],
+        points=[ProcessPoint(period_start=b.period_start, **vars(b.stats)) for b in bucket_stats(same, granularity)],
+        other_programs=summarize_programs(other),
     )
 
 

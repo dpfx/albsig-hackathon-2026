@@ -233,7 +233,9 @@ export interface paths {
 		 * Get Process Timeseries
 		 * @description Torque or angle of one screw point per day/week, with limits and the August reference band.
 		 *
-		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
+		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11),
+		 *     and only measurements with the reference program (same limits as in August). Measurements
+		 *     with other limits are listed in `other_programs` instead (Lernleitfaden 05: same program).
 		 */
 		get: operations['get_process_timeseries_api_process_timeseries_get'];
 		put?: never;
@@ -318,7 +320,8 @@ export interface paths {
 		};
 		/**
 		 * Get Alarm
-		 * @description One alarm with its possible influences (facts from the data, not causes).
+		 * @description One alarm with its possible influences (facts from the data, not causes) and new
+		 *     measurements with other limits (another screw program, not compared).
 		 */
 		get: operations['get_alarm_api_alarms__alarm_id__get'];
 		put?: never;
@@ -416,6 +419,36 @@ export interface components {
 			 * @description Possible influences: facts from the data, not causes (e.g. master-data change).
 			 */
 			influences: components['schemas']['Influence'][];
+			/**
+			 * Other Programs
+			 * @description New measurements of these screw points with other limits than the reference (another screw program); they are not part of the comparison.
+			 */
+			other_programs: components['schemas']['AlarmOtherProgram'][];
+		};
+		/** AlarmOtherProgram */
+		AlarmOtherProgram: {
+			/** Torque Min */
+			torque_min: number;
+			/** Torque Max */
+			torque_max: number;
+			/** Angle Min */
+			angle_min: number;
+			/** Angle Max */
+			angle_max: number;
+			/** N */
+			n: number;
+			/**
+			 * Period From
+			 * Format: date-time
+			 */
+			period_from: string;
+			/**
+			 * Period To
+			 * Format: date-time
+			 */
+			period_to: string;
+			/** Screw Point Id */
+			screw_point_id: string;
 		};
 		/**
 		 * AlarmOut
@@ -636,7 +669,7 @@ export interface components {
 			params: {
 				[key: string]: number | null;
 			};
-			/** @description Estimated start (mean shifts only). */
+			/** @description Current run of deviating days: estimated start and latest day; null if over. */
 			onset: components['schemas']['OnsetOut'] | null;
 		};
 		/** GroupComparisonOut */
@@ -785,9 +818,16 @@ export interface components {
 			final_nok_rate: number | null;
 			/**
 			 * Final Nok Reasons
-			 * @description Final-NOK cases per reason: plc_nio (PLC N), plc_unconfirmed (V, X, M or unknown code), torque, angle (status 01). A case with several reasons counts per reason.
+			 * @description Final-NOK cases per reason (see REASONS). A case with several reasons counts once per reason.
 			 */
 			final_nok_reasons: {
+				[key: string]: number;
+			};
+			/**
+			 * Rework Reasons
+			 * @description Reworked cases per reason of the failed first attempt (see REASONS), plus 'unexplained' when the first attempt carries no NOK sign.
+			 */
+			rework_reasons: {
 				[key: string]: number;
 			};
 			/**
@@ -824,6 +864,32 @@ export interface components {
 			detected: string;
 			/** Periods */
 			periods: number;
+		};
+		/**
+		 * OtherProgram
+		 * @description Measurements with limits other than the reference program: not compared, only listed.
+		 */
+		OtherProgram: {
+			/** Torque Min */
+			torque_min: number;
+			/** Torque Max */
+			torque_max: number;
+			/** Angle Min */
+			angle_min: number;
+			/** Angle Max */
+			angle_max: number;
+			/** N */
+			n: number;
+			/**
+			 * Period From
+			 * Format: date-time
+			 */
+			period_from: string;
+			/**
+			 * Period To
+			 * Format: date-time
+			 */
+			period_to: string;
 		};
 		/** ProcessPoint */
 		ProcessPoint: {
@@ -862,7 +928,7 @@ export interface components {
 			 * @description Nm or °
 			 */
 			unit: string;
-			/** @description Technical min/max of the screw point. */
+			/** @description Technical min/max of the reference program. */
 			limits: components['schemas']['Limits'] | null;
 			/** @description August reference of this screw point. */
 			reference: components['schemas']['StatsOut'];
@@ -870,6 +936,11 @@ export interface components {
 			band: components['schemas']['Band'] | null;
 			/** Points */
 			points: components['schemas']['ProcessPoint'][];
+			/**
+			 * Other Programs
+			 * @description Measurements with other limits (another screw program), left out of points.
+			 */
+			other_programs: components['schemas']['OtherProgram'][];
 		};
 		/**
 		 * RejectedRowOut
