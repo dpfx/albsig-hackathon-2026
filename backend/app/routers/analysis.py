@@ -24,6 +24,7 @@ from app.schemas import (
     ProcessPoint,
     ProcessTimeseries,
     StatsOut,
+    ZoneLines,
 )
 from app.services.analysis import (
     REFERENCE_BATCH,
@@ -45,6 +46,9 @@ from app.services.analysis import (
     reference_program,
     split_by_program,
     summarize_programs,
+    zone_config,
+    zone_lines,
+    zone_settings,
 )
 from app.services.cache import cached
 from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
@@ -169,10 +173,14 @@ def get_process_timeseries(
             if reference.stddev is not None
             else None
         )
-        limits = None
+        limits = zones = None
         if program:
             low, high = program[:2] if metric == "torque" else program[2:]
             limits = Limits(min=low, max=high)
+            config, source = zone_config(
+                metric, program, [v for _, v in reference_values], zone_settings(db).get((screw_point_id, metric))
+            )
+            zones = ZoneLines(**zone_lines(config, source))
         return ProcessTimeseries(
             screw_point_id=screw_point_id,
             metric=metric,
@@ -182,6 +190,7 @@ def get_process_timeseries(
             band=band,
             points=[ProcessPoint(period_start=b.period_start, **vars(b.stats)) for b in bucket_stats(same, granularity)],
             other_programs=summarize_programs(other),
+            zones=zones,
         )
 
     params = _params(

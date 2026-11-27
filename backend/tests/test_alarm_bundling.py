@@ -17,6 +17,7 @@ def add_reference(db, points=("A-FS-21", "A-FS-22", "A-FS-23"), station="120"):
             add_case(
                 db, product_id=f"R{i}", timestamp=datetime(2026, 8, 3 + i % 5, 10), screw_point_id=point,
                 station=station, attempt_count=2 if i < 3 else 1, angle=40.0 if i % 2 else 50.0,
+                angle_limits=(30, 70),  # +15° from 45° = 60 % of the way to max: warning zone
             )
 
 
@@ -28,7 +29,7 @@ def add_days(db, point, days, reworked=0, angle=(40.0, 50.0), station="120", cas
                 db, product_id=f"S{day}-{i}", timestamp=datetime(2026, 9, day, 6 + i // 60, i % 60), screw_point_id=point,
                 station=station, batch="wave", attempt_count=2 if rework else 1,
                 first_plc_status="N" if rework else "I", first_torque=0.2 if rework else None,
-                first_angle=999.99 if rework else None, angle=angle[i % 2],
+                first_angle=999.99 if rework else None, angle=angle[i % 2], angle_limits=(30, 70),
             )
 
 

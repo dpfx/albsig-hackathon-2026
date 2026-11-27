@@ -298,7 +298,7 @@ Grenzwerte:
     %-Schwelle würde an der einen Stelle echte Drifts übersehen und an der anderen Fehlalarme
     auslösen.
     - Mindestfallzahl `min_n = 30` für Referenz, aktuellen Zeitraum und Gruppenvergleich.
-    - Mittelwertverschiebung: ab 1 s „warning", ab 2 s „critical".
+    - Mittelwertverschiebung: erkannt ab 1 s (oder Info-Zone); Schweregrad seit 27.11. aus den Zonen (unten), nicht mehr aus s.
     - Streuungszunahme bei gleichem Mittelwert: ab Faktor 1,5 „warning", ab 2 „critical".
     - Beginn einer Veränderung: der erste Tag bzw. die erste Woche der letzten ununterbrochenen
       Folge von Zeiträumen, die mindestens 1 s in dieselbe Richtung abweichen. Zeiträume mit weniger
@@ -306,6 +306,22 @@ Grenzwerte:
     - Prozesswerte: nur Erstversuche (Status 10) mit `plc_status=I` (siehe Frage 4).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
+    - **Schweregrad aus Zonen zwischen den Grenzwerten** (Team-Entscheidung 27.11.,
+      `backend/app/services/zones.py`): Min/Max der Zeile sind der Rahmen. Von einer Mittellinie
+      aus wird der Weg zur Grenze auf jeder Seite in Prozent geteilt: unter 25 % normal, ab 25 %
+      **Info** (erhöht/gesenkt, harmlos), ab 60 % **Warnung**, jenseits von Min/Max **kritisch**.
+      Mittellinie: Drehmoment = (Min + Max) / 2 (Grenzen liegen symmetrisch um das Sollmoment);
+      Winkel = August-Median (Winkelgrenzen sind ein breites Überwachungsfenster, z. B. 10–200°;
+      mit der Mitte der Grenzen wäre A-FS-7 dauerhaft „Warnung gesenkt“). Mitte und Prozente sind
+      je Schraubstelle und Messgröße einstellbar (`/api/zone-settings`, Oberfläche Rolle D).
+      Lage-Befund: an aufeinanderfolgenden Tagen ist der Tagesmittelwert ≥ 1 s auffällig **oder**
+      der Tagesmedian mindestens in der Info-Zone; Schweregrad = Zone des Medians (normal → Info).
+      Streuung: Schweregrad = schlechtere Zone von Median ± 3 s (wo 99,7 % der Werte liegen).
+      **Info erzeugt keinen Alarm und keine Mail**, ist nur Befund/Status. Einzelwerte jenseits
+      der Grenzen sind bereits NOK (Flag 01) und laufen über den Nacharbeits-Alarm; Zonen
+      überschreiben nie einen gelieferten Status. Hinweis A-FS-7 Winkel: Der August-Median 15,8°
+      stammt aus der Phase 17.–30.08. (drei Niveaus, Frage 9); die Info-Linie nach unten liegt
+      dadurch bei 14,3°. Bei Bedarf in der Oberfläche eine andere Mitte setzen.
     - **Betrachtungszeitraum:** Mittelwert und Streuung werden über die **laufende Folge
       auffälliger Tage** entschieden, nicht über den Durchschnitt aller neuen Daten (sonst
       verwässern viele normale Tage eine Veränderung der letzten Tage; Beispiel A-FS-23 Winkel:

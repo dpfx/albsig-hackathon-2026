@@ -15,7 +15,8 @@ const errorTexts: Record<ErrorCode, (params: ErrorParams) => string> = {
 	import_file_not_found: (params) =>
 		m.error_import_file_not_found({ file_name: String(params.file_name) }),
 	import_run_not_found: () => m.error_import_run_not_found(),
-	notification_failed: () => m.error_notification_failed()
+	notification_failed: () => m.error_notification_failed(),
+	screw_point_not_found: () => m.error_screw_point_not_found()
 };
 
 /**

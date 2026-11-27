@@ -105,7 +105,7 @@ def test_a_new_alarm_sends_one_mail_per_channel(client, db, fake_smtp):
     [mail] = fake_smtp.sent
     assert mail["To"] == "qs@example.test, meister@example.test"
     assert mail["From"] == "alarm@example.test"
-    assert "Kritisch" in mail["Subject"]
+    assert "Warnung" in mail["Subject"]
     assert "Station 120" in mail["Subject"]
     body = mail.get_content()
     assert "A-FS-23" in body and "A-FS-24" in body

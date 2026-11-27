@@ -5,6 +5,9 @@ from datetime import datetime
 from tests.analysis_data import add_case
 
 POINTS = ("A-FS-23", "A-FS-24")  # both station 120, they change together (B14)
+# Angle limits 30-70°: from the August median 45° a shift of +15° is 60 % of the way to the
+# limit, i.e. the warning zone (services/zones.py).
+ANGLE_LIMITS = (30, 70)
 
 
 def add_reference(db):
@@ -18,6 +21,7 @@ def add_reference(db):
                 screw_point_id=point,
                 station="120",
                 angle=40.0 if i % 2 else 50.0,
+                angle_limits=ANGLE_LIMITS,
             )
 
 
@@ -34,6 +38,7 @@ def add_wave(db, day_from, days, low, high, prefix="S", **kwargs):
                     station="120",
                     angle=low if i % 2 else high,
                     batch="wave_1",
+                    angle_limits=ANGLE_LIMITS,
                     **kwargs,
                 )
 
@@ -52,7 +57,7 @@ def test_a_shift_at_two_screw_points_of_one_station_becomes_one_alarm(client, db
     assert alarm["station"] == "120"
     assert alarm["direction"] == 1
     assert alarm["screw_point_ids"] == ["A-FS-23", "A-FS-24"]
-    assert alarm["severity"] == "critical"
+    assert alarm["severity"] == "warning"  # 60 % of the way to the limit
     assert alarm["status"] == "open"
     assert alarm["onset_started"] == "2026-09-01"
     assert alarm["onset_detected"] == "2026-09-03"

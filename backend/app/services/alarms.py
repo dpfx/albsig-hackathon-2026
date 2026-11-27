@@ -29,7 +29,7 @@ from app.services.notifications import notify_alarms
 
 AlarmKey = str  # station: one alarm (event) per station
 ACTIVE = ("open", "acknowledged")
-SEVERITY_ORDER = {"warning": 1, "critical": 2}
+SEVERITY_ORDER = {"info": 0, "warning": 1, "critical": 2}
 # Order within an alarm at equal severity and size: a rising rework rate hits production first.
 KIND_ORDER = {"rework_increase": 0, "mean_shift": 1, "spread_increase": 2}
 MIN_PERIODS = 2  # warnings: alarm only after at least 2 deviating days in a row (alarm quality)
@@ -98,6 +98,8 @@ def group_findings(
     for finding, onset in findings:
         if onset is None:
             continue  # over: the latest day with enough cases is back to normal
+        if finding.severity == "info":
+            continue  # harmless, inside the tolerance: shown as a finding, no alarm, no message
         if finding.severity != "critical" and onset.periods < MIN_PERIODS:
             continue  # a warning waits for confirmation; critical findings alarm at once
         station = stations.get(finding.group, "?")

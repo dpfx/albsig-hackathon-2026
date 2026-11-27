@@ -8,7 +8,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 class OrmModel(BaseModel):
@@ -37,6 +37,7 @@ class ErrorCode(StrEnum):
     ALARM_ALREADY_RESOLVED = "alarm_already_resolved"
     CHANNEL_NOT_FOUND = "channel_not_found"
     NOTIFICATION_FAILED = "notification_failed"
+    SCREW_POINT_NOT_FOUND = "screw_point_not_found"
 
 
 class ApiErrorDetail(BaseModel):
@@ -190,6 +191,45 @@ class OtherProgram(BaseModel):
     period_to: datetime
 
 
+class ZoneLines(BaseModel):
+    """Absolute values of the zone lines (app/services/zones.py) for one screw point and metric."""
+
+    center: float
+    center_source: Literal["midpoint", "reference_median", "custom"]
+    info_pct: float
+    warning_pct: float
+    info_low: float
+    info_high: float
+    warning_low: float
+    warning_high: float
+    limit_low: float
+    limit_high: float
+
+
+class ZoneSettingOut(ZoneLines):
+    """Zones of one screw point and metric, as used by the analysis (defaults or own setting)."""
+
+    screw_point_id: str
+    metric: Literal["torque", "angle"]
+    custom: bool = Field(description="True if someone changed the defaults for this one.")
+    default_center: float = Field(description="Centre without own setting (midpoint or August median).")
+
+
+class ZoneSettingUpdate(BaseModel):
+    """Own zone settings; center null = default centre. Percent of the way from the centre to the
+    limit on each side: info from `info_pct`, warning from `warning_pct`, beyond the limit critical."""
+
+    center: float | None = None
+    info_pct: float = Field(gt=0, lt=100)
+    warning_pct: float = Field(gt=0, le=100)
+
+    @model_validator(mode="after")
+    def info_below_warning(self) -> "ZoneSettingUpdate":
+        if self.info_pct >= self.warning_pct:
+            raise ValueError("info_pct must be below warning_pct")
+        return self
+
+
 class ProcessTimeseries(BaseModel):
     """Torque or angle of one screw point over time. Measurements: first attempts with plc_status I."""
 
@@ -205,6 +245,7 @@ class ProcessTimeseries(BaseModel):
     other_programs: list[OtherProgram] = Field(
         description="Measurements with other limits (another screw program), left out of points."
     )
+    zones: ZoneLines | None = Field(description="Zone lines for the chart; null without limits.")
 
 
 class OnsetOut(BaseModel):
@@ -219,8 +260,11 @@ class FindingOut(BaseModel):
     kind: Literal["mean_shift", "spread_increase", "rework_increase"]
     group: str = Field(description="Screw point.")
     metric: Literal["torque", "angle", "rework"]
-    severity: Literal["warning", "critical"]
-    params: dict[str, float | int | None] = Field(
+    severity: Literal["info", "warning", "critical"] = Field(
+        description="From the zones between the limits (torque/angle) or the rework rate. "
+        "info = shown only, no alarm."
+    )
+    params: dict[str, float | int | str | None] = Field(
         description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
         "spread_increase: ratio, reference_stddev/_n, current_stddev/_n. "
         "rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since "
@@ -281,7 +325,7 @@ class AlarmFindingOut(BaseModel):
     onset_started: date | None
     onset_detected: date | None
     periods: int | None = Field(description="Deviating days in a row (null for older alarms).")
-    details: dict[str, dict[str, float | int | None]]
+    details: dict[str, dict[str, float | int | str | None]]
 
 
 class AlarmOut(OrmModel):
@@ -297,7 +341,7 @@ class AlarmOut(OrmModel):
     severity: Literal["warning", "critical"]
     status: Literal["open", "acknowledged", "resolved"]
     screw_point_ids: list[str]
-    details: dict[str, dict[str, float | int | None]] = Field(
+    details: dict[str, dict[str, float | int | str | None]] = Field(
         description="Per screw point the observation, same keys as the finding params: delta, "
         "delta_sd, ... (mean shift), ratio, ... (spread increase), reference_rate, current_rate, "
         "factor, reason_<code>, ... (rework increase)."

@@ -15,6 +15,7 @@
 	"error_notification_failed": "Versand fehlgeschlagen. Bitte die Einstellungen des Mailservers prüfen.",
 	"error_page_hint": "Seite neu laden. Bleibt der Fehler, die Backend-Logs prüfen:",
 	"error_page_title": "Fehler {status}",
+	"error_screw_point_not_found": "Schraubstelle nicht gefunden.",
 	"error_unknown": "Unbekannter Fehler. Bitte erneut versuchen.",
 	"examples_add": "Hinzufügen",
 	"examples_col_actions": "Aktionen",
