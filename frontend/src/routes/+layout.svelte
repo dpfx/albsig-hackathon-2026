@@ -38,7 +38,7 @@
 </svelte:head>
 
 <div class="flex h-screen flex-col">
-	<header class="flex h-12 shrink-0 items-center gap-4 border-b border-gray-300 bg-white px-4">
+	<header class="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
 		<strong>{m.app_name()}</strong>
 		<span class="ml-auto"><HealthStatus health={data.health} /></span>
 	</header>
@@ -52,10 +52,12 @@
 					href={item.href}
 					aria-current={active ? 'page' : undefined}
 					class={[
-						'block border-l-4 px-4 py-2 text-sm',
+						'block border-l-4 px-4 py-2',
+						// Active page: orange marker (brand = "aktive Elemente", DG §2) plus bold text,
+						// so it isn't recognisable by colour alone.
 						active
-							? 'border-gray-900 bg-gray-100 font-semibold'
-							: 'border-transparent text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+							? 'border-brand bg-surface-alt font-semibold'
+							: 'border-transparent text-ink-soft hover:bg-surface-alt hover:text-ink'
 					]}
 				>
 					{item.label}
@@ -65,7 +67,7 @@
 
 		<nav
 			aria-label={m.nav_main_label()}
-			class="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-300 bg-white py-3"
+			class="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface py-3"
 		>
 			<ul>
 				{#each navigation as item (item.href)}
@@ -73,8 +75,8 @@
 				{/each}
 			</ul>
 
-			<div class="mt-auto border-t border-gray-200 pt-3">
-				<p class="px-5 pb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+			<div class="mt-auto border-t border-line pt-3">
+				<p class="px-5 pb-1 text-caption font-semibold tracking-wide text-muted uppercase">
 					{m.nav_system()}
 				</p>
 				<ul>

@@ -27,17 +27,17 @@
 </svelte:head>
 
 <div class="flex min-h-full flex-col">
-	<header class="border-b border-gray-300 bg-white px-6 py-4">
-		<h1 class="text-xl font-bold">{title}</h1>
+	<header class="border-b border-line bg-surface px-6 py-4">
+		<h1 class="text-page-title font-bold">{title}</h1>
 		{#if context}
-			<p class="mt-0.5 text-sm text-gray-600">{context}</p>
+			<p class="mt-1 text-caption text-muted">{context}</p>
 		{/if}
 	</header>
 
 	{#if filters}
 		<section
 			aria-label={m.shell_filters_label()}
-			class="border-b border-gray-300 bg-gray-100 px-6 py-3"
+			class="border-b border-line bg-surface-alt px-6 py-3"
 		>
 			{@render filters()}
 		</section>
@@ -49,7 +49,8 @@
 		</div>
 		{#if detail}
 			<aside aria-label={m.shell_details_label()} class="w-80 shrink-0">
-				<div class="sticky top-6 rounded border border-gray-300 bg-white p-4">
+				<!-- Panel (DG §7): white, 1 px border, 8 px radius. -->
+				<div class="sticky top-6 rounded-lg border border-line bg-surface p-4">
 					{@render detail()}
 				</div>
 			</aside>

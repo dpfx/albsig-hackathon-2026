@@ -3,10 +3,60 @@
 /*
  * Tailwind v4 has no tailwind.config.js: theme values (colours, fonts, radii, text sizes) are
  * defined right here with @theme { ... }. See https://tailwindcss.com/docs/theme
+ *
+ * Values from DESIGN_GUIDELINE_Studenten_V1_1.md (§2 colours, §3 light theme, §4 typography,
+ * §5 radii). Every token becomes a utility: --color-brand → bg-brand / text-brand / border-brand,
+ * --text-body → text-body, and so on.
  */
+@theme {
+	/* Primary and neutral colours (§2) */
+	--color-brand: #f6a900; /* accent, active elements, branding; NEVER a warning colour */
+	--color-ink: #21282e; /* primary text; the only text colour allowed on brand/ok/warning */
+	--color-ink-soft: #42505c; /* secondary text, dark surfaces */
+	--color-muted: #6a7884; /* muted text, captions */
+	--color-line: #d6dce2; /* borders and dividers */
+	--color-canvas: #e9e9ea; /* app background */
+	--color-surface: #ffffff; /* panels, tables, content */
+	--color-surface-alt: #f3f6fa; /* table heads, filter and toolbar areas */
+
+	/* Status colours (§2). Fixed meaning: don't use them as decoration or chart colours, and
+	   never show status by colour alone (add text or a symbol). Text on info/critical/special:
+	   white; on ok/warning: ink. */
+	--color-info: #0063b0;
+	--color-warning: #ffce0a;
+	--color-ok: #6daa2d;
+	--color-critical: #df0029;
+	--color-special: #662482;
+
+	/* Font (§4): Inter if installed locally, otherwise a system font. No CDN at runtime. */
+	--font-sans: Inter, Verdana, Arial, sans-serif;
+
+	/* Text sizes (§4) */
+	--text-page-title: 28px;
+	--text-page-title--line-height: 1.25;
+	--text-section: 22px;
+	--text-section--line-height: 1.3;
+	--text-panel: 18px;
+	--text-panel--line-height: 1.35;
+	--text-body: 15px;
+	--text-body--line-height: 1.5;
+	--text-table: 14px;
+	--text-table--line-height: 1.4;
+	--text-caption: 13px;
+	--text-caption--line-height: 1.4;
+
+	/* Radii (§5): Tailwind's defaults already match: rounded (4 px) for inputs and buttons,
+	   rounded-lg (8 px) for panels and dropdowns, rounded-xl (12 px) for modals,
+	   rounded-full for status pills. */
+}
 
 @layer base {
 	html {
-		@apply bg-gray-50 text-gray-900;
+		@apply bg-canvas font-sans text-body text-ink;
+	}
+
+	/* Visible keyboard focus on every interactive element (§13, §15). */
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-ink;
 	}
 }

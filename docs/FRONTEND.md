@@ -35,7 +35,7 @@ DG §6 verlangt 8 Bereiche. Varianten und Werkstückträger teilen sich eine Sei
 | Gruppenvergleich | `/groups` | F4 | Umschalter Variante / Werkstückträger; Tabelle mit n, Raten, Δ Referenz; Hinweis „zu wenig Daten“ unter Mindestfallzahl | Zeile → Detailbereich (Raten je Schraubstelle) | B |
 | Alarmübersicht | `/alarms` | F6 | Titel, Schweregrad (Farbe + Text), Status, Erkennungszeitpunkt, Kontext, Kennzahl (DG §12) | Filter Schweregrad und Status; Zeile → Alarmdetail | C |
 | Alarmdetail | `/alarms/[id]` | F6, F5 | Beginn, Schraubstelle/Gruppe, aktueller Wert vs. Referenz, n, Begründung, mögliche Einflussfaktoren, Beobachtung und Interpretation getrennt (DG §12) | „← Alarmübersicht“; vorheriger/nächster Alarm, falls Zeit | C |
-| Datenstand | `/imports` | F5 | je Importlauf: Welle, Zeitpunkt, neue / doppelte / fehlerhafte Zeilen | Zeile → Detailbereich (Gründe für fehlerhafte Zeilen) | A |
+| Datenstand | `/imports` | F5 | je Importlauf: Welle, Zeitpunkt, neue / doppelte / fehlerhafte Zeilen | Zeile → Detailbereich (Gründe für fehlerhafte Zeilen); CSV per Drag & Drop oder Dateiauswahl hochladen (siehe unten) | A |
 
 ## Klickwege
 
@@ -65,6 +65,19 @@ Jede Seite ist zusätzlich über die Navigation links erreichbar.
 - **Keine Berechnung im Frontend:** Raten, Referenzen, Mindestfallzahlen und Alarme kommen fertig
   aus dem Backend; das Frontend zeigt sie nur an und gibt Filter weiter.
 
+## CSV-Upload per Drag & Drop (Teamidee, nicht in der Aufgabe gefordert)
+
+Die Aufgabe verlangt den Import der Wellen, sagt aber nicht, wie die Dateien ankommen. Ob ein Upload
+in der Produktion sinnvoll wäre, ist offen. Für die Demo bereitet das Frontend ihn vor:
+
+- Ablagefläche auf der Seite Datenstand, zusätzlich ein Button „Datei auswählen“ (Tastatur,
+  DG §16) und eine sichtbare Fokus-Markierung.
+- Das Frontend liest die CSV **nicht** und prüft keine Inhalte: Es schickt die Datei unverändert an
+  das Backend (`multipart/form-data`). Validierung, Duplikaterkennung und Import macht A.
+- Danach zeigt es das Ergebnis des Imports (neu / doppelt / fehlerhaft mit Gründen) und lädt die
+  Liste der Importläufe neu. Während des Uploads ein Ladehinweis ohne erfundene Prozentanzeige
+  (DG §14); Fehler mit Text aus dem Fehlercode.
+
 ## Was das Frontend von der API braucht (zur Abstimmung mit A, B, C)
 
 Vorschlag, keine Festlegung:
@@ -78,7 +91,8 @@ Vorschlag, keine Festlegung:
    Platzhalterwerte (TASK.md B11) nach Teamentscheidung behandelt.
 5. **Alarme** (C): Liste und Detail mit allen Feldern aus DG §12. Texte wie Begründung als
    strukturierte Codes mit Parametern, nicht als fertige Sätze (das Frontend formuliert sie).
-6. **Importläufe** (A): Welle, Zeitpunkt, Anzahl neu / doppelt / fehlerhaft, Gründe.
+6. **Importläufe** (A): Welle, Zeitpunkt, Anzahl neu / doppelt / fehlerhaft, Gründe. Dazu ein
+   Upload-Endpunkt, der eine CSV-Datei annimmt und dasselbe Ergebnis eines Importlaufs zurückgibt.
 7. **Filterwerte** (A oder B): Listen der Schraubstellen, Varianten, Werkstückträger.
 8. **Stubs zuerst:** Antwort-Schemas und Endpunkte mit leeren Daten früh pushen; dann kann das
    Frontend mit `make types` parallel bauen.

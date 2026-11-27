@@ -17,8 +17,9 @@
 
 <span
 	class={[
-		'rounded px-2 py-0.5 text-sm',
-		ok ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-900'
+		// Status pill (DG §5: fully round); status colours with their text colours (DG §2).
+		'rounded-full px-2.5 py-0.5 text-caption',
+		ok ? 'bg-ok text-ink' : 'bg-critical text-white'
 	]}
 >
 	<span aria-hidden="true">{ok ? '✓' : '✕'}</span>
