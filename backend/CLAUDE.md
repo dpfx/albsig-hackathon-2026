@@ -29,6 +29,8 @@ Everything runs in the `backend` container: `make test`, `docker compose exec ba
     `responses={404: {"model": ApiError}}`. The frontend needs a text for every code.
   - Analysis results: return structured findings (`{"kind": "trend_rising", "params": {…}}`), not
     sentences; the frontend builds the sentence.
+- **Naming:** tables plural snake_case, model classes singular, like Laravel
+  (`class ScrewResult` → `__tablename__ = "screw_results"`).
 - **Models:** SQLAlchemy 2.x typed style (`Mapped[...]`, `mapped_column`). After a change:
   `make migration m="…"`, **read the generated file**, then `make migrate`. Never edit a migration
   teammates may have applied; add a new one. "Multiple heads": `make migration-merge`.

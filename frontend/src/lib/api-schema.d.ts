@@ -88,6 +88,73 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/imports/files': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Data Files
+		 * @description CSV files in the data folder, sorted by name, and whether each was imported successfully.
+		 */
+		get: operations['list_data_files_api_imports_files_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/imports': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Import Runs
+		 * @description All imports, newest first.
+		 */
+		get: operations['list_import_runs_api_imports_get'];
+		put?: never;
+		/**
+		 * Start Import
+		 * @description Import one CSV file from the data folder and return the run with its counters.
+		 *
+		 *     Only plain file names of .csv files in the data folder are accepted. A file with a wrong
+		 *     header still creates a run (201) with `error` set and no rows stored.
+		 */
+		post: operations['start_import_api_imports_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/imports/{run_id}/rejected': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Rejected Rows
+		 * @description Rows of one import that were not stored, by line number, with reason code and raw text.
+		 */
+		get: operations['list_rejected_rows_api_imports__run_id__rejected_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -113,12 +180,27 @@ export interface components {
 			message: string;
 		};
 		/**
+		 * DataFileOut
+		 * @description A CSV file in the data folder.
+		 */
+		DataFileOut: {
+			/** File Name */
+			file_name: string;
+			/** Size Bytes */
+			size_bytes: number;
+			/**
+			 * Imported
+			 * @description A run without error exists for this file name.
+			 */
+			imported: boolean;
+		};
+		/**
 		 * ErrorCode
 		 * @description Stable codes for domain errors. The UI shows its own text per code
 		 *     (frontend/messages/de.json); `make check` reports a code without a text.
 		 * @enum {string}
 		 */
-		ErrorCode: 'example_not_found';
+		ErrorCode: 'example_not_found' | 'import_file_not_found' | 'import_run_not_found';
 		/**
 		 * ExampleCreate
 		 * @description Request body for creating an example. Invalid input is rejected with HTTP 422.
@@ -168,6 +250,66 @@ export interface components {
 			database: boolean;
 			/** Migration */
 			migration: string | null;
+		};
+		/**
+		 * ImportRequest
+		 * @description Start an import of a CSV file that has been placed in the data folder (host: data/).
+		 */
+		ImportRequest: {
+			/**
+			 * File Name
+			 * @description Plain file name in the data folder, e.g. 'august.csv'.
+			 */
+			file_name: string;
+		};
+		/**
+		 * ImportRunOut
+		 * @description One import of one file. rows_read = rows_inserted + duplicates + rejected.
+		 */
+		ImportRunOut: {
+			/** Id */
+			id: number;
+			/** File Name */
+			file_name: string;
+			/**
+			 * Started At
+			 * Format: date-time
+			 */
+			started_at: string;
+			/** Rows Read */
+			rows_read: number;
+			/** Rows Inserted */
+			rows_inserted: number;
+			/** Duplicates */
+			duplicates: number;
+			/** Rejected */
+			rejected: number;
+			/**
+			 * Error
+			 * @description 'invalid_header' if the whole file was rejected (no rows stored), else null.
+			 */
+			error: string | null;
+		};
+		/**
+		 * RejectedRowOut
+		 * @description A row of an import that was not stored.
+		 */
+		RejectedRowOut: {
+			/**
+			 * Source Line
+			 * @description Line number in the file (line 1 is the header).
+			 */
+			source_line: number;
+			/**
+			 * Reason
+			 * @description field_count, missing_value, invalid_timestamp, invalid_number, invalid_status, product_mismatch or duplicate_conflict.
+			 */
+			reason: string;
+			/**
+			 * Raw Line
+			 * @description The row as delivered.
+			 */
+			raw_line: string;
 		};
 		/** ValidationError */
 		ValidationError: {
@@ -318,6 +460,128 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ExampleSummary'];
+				};
+			};
+		};
+	};
+	list_data_files_api_imports_files_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DataFileOut'][];
+				};
+			};
+		};
+	};
+	list_import_runs_api_imports_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ImportRunOut'][];
+				};
+			};
+		};
+	};
+	start_import_api_imports_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ImportRequest'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ImportRunOut'];
+				};
+			};
+			/** @description Datei nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_rejected_rows_api_imports__run_id__rejected_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				run_id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RejectedRowOut'][];
+				};
+			};
+			/** @description Import nicht gefunden. */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
