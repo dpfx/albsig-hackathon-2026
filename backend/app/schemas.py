@@ -92,6 +92,29 @@ class RejectedRowOut(OrmModel):
     raw_line: str = Field(description="The row as delivered.")
 
 
+# --- Analysis -------------------------------------------------------------------------------
+# Rates are fractions between 0 and 1 (the frontend formats them as %); null = undefined (n = 0).
+
+
+class KpiValues(BaseModel):
+    n: int = Field(description="Completed screw cases (product_id + screw_point_id).")
+    fttq: float | None = Field(description="First attempt OK (attempt_count = 1) / n.")
+    rework_rate: float | None = Field(description="Reworked (attempt_count > 1) / n.")
+    final_nok_rate: float | None = Field(
+        description="Final row with any failure flag (plc_status N, torque/angle status 01) / n. "
+        "Team decision, not confirmed by the organisers."
+    )
+    period_from: datetime | None = Field(description="Earliest production time in the selection.")
+    period_to: datetime | None = Field(description="Latest production time in the selection.")
+
+
+class KpiSummary(BaseModel):
+    current: KpiValues
+    reference: KpiValues = Field(
+        description="Same filters except time, on the reference batch (August by default)."
+    )
+
+
 # --- EXAMPLE --------------------------------------------------------------------------------
 
 

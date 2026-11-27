@@ -39,14 +39,22 @@ def descriptive_stats(values: Sequence[float]) -> Stats:
     )
 
 
-def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:
-    """Measurements used for process statistics (team decision 27.11.).
+def is_process_measurement(*, status: str, plc_status: str) -> bool:
+    """Rows used for process statistics (team decision 27.11.).
 
     Only first attempts (status "10"), so every screw case counts once and first and repeat
     attempts are not mixed (Lernleitfaden 05). Aborted attempts (plc_status "N") are left out:
     they carry placeholder values such as 999.99° (TASK.md B11), not a measurement.
     """
-    return [row[field] for row in rows if row["status"] == "10" and row["plc_status"] != "N"]
+    return status == "10" and plc_status != "N"
+
+
+def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:
+    return [
+        row[field]
+        for row in rows
+        if is_process_measurement(status=row["status"], plc_status=row["plc_status"])
+    ]
 
 
 def bucket_stats(
