@@ -277,6 +277,10 @@ Wichtig für Analyse und Alarme:
 9. Referenz: der ganze August oder ohne die Hochlaufphase? Ist eine rollierende Referenz erwünscht (DG §10 nennt beide)?
    Umgesetzt: Standard ist der ganze August (`ingestion_batch = historical_2026_08`). Über `reference_from` / `reference_to` lässt er sich einschränken.
    **Beobachtung (27.11., `/api/findings` mit 24.–31.08. gegen 10.–21.08.):** Der Winkel an A-FS-23 und A-FS-24 liegt seit etwa 26.08. um ca. 15° (≈ 1,7 s) höher, an beiden Stellen gleichzeitig (vgl. B14). Der Winkel an A-FS-8 streut dort etwa 2,4-mal so stark. Damit ist auch das Ende des August keine stabile Referenz für diese Stellen. Ursache nicht bekannt.
+   **Prüfung einer engeren Referenz (27.11., Rollen B+C):** Kein fester Zeitraum ist für alle Schraubstellen „normal“. Winkel A-FS-7 (Median): 03.–16.08. ≈ 43–45°, **17.–30.08. ≈ 14–15°**, ab 31.08. ≈ 33–35°. Winkel A-FS-23/24: Sprung am 26.08. (≈ 59° → 77°), seitdem dauerhaft. Nacharbeit A-FS-21/22 im Zeitraum 17.–25.08. höher (3,9 %) als im ganzen August (2,9 %).
+   - Referenz 17.–25.08. hätte A-FS-7 im September als kritische Verschiebung um 3,4 s gemeldet, obwohl der September näher am Anfang des August liegt: Fehlalarm.
+   - Referenz 10.–25.08. enthält noch die Hochlaufphase (höhere Nacharbeit, B17) und macht den Nacharbeitsalarm unempfindlicher.
+   - **Entscheidung:** Standard bleibt der ganze August (passt auch zu DG §8: „Referenz August: 97,87 %“ ist die FTTQ des ganzen August). Über `reference_from` / `reference_to` lässt sich die Referenz je Anfrage einschränken. An die Organisatoren: Sind die Niveauwechsel an A-FS-7 (17.08., 31.08.) und A-FS-23/24 (26.08.) gewollte Änderungen (Programm, Werkzeug) oder Störungen? Davon hängt ab, was die richtige Referenz ist (vgl. Frage 8).
 
 Import:
 
@@ -302,6 +306,12 @@ Grenzwerte:
     - Prozesswerte: nur Erstversuche (Status 10) mit `plc_status=I` (siehe Frage 4).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
+    - **Betrachtungszeitraum:** Mittelwert und Streuung werden über die **laufende Folge
+      auffälliger Tage** entschieden, nicht über den Durchschnitt aller neuen Daten (sonst
+      verwässern viele normale Tage eine Veränderung der letzten Tage; Beispiel A-FS-23 Winkel:
+      letzte 3 Tage > 1 s, 20-Tage-Schnitt 0,89 s). Die Werte im Befund beschreiben genau diese
+      Tage. Zeitabschnitt bleibt der Tag (200–270 Fälle je Schraubstelle; kürzer wäre vor allem
+      Rauschen).
     - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`,
       automatisch nach jedem Import): **Alle laufenden Befunde einer Station sind ein Alarm**
       (ein Ereignis), z. B. Nacharbeit an A-FS-21/22 und Winkel an A-FS-23 (M18, DG §12). Der
