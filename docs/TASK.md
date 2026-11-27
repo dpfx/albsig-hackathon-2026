@@ -27,6 +27,7 @@ PDFs, CSV und der Ordner `nemetris/` sind nicht im Git (vertraulich); bei Bedarf
 - K3: „Bei erfolgreicher Erstverschraubung sind beide Statuszeilen identisch.“ **Beobachtung:** identisch bis auf `sequence_number` (Status 10 → 1, Status 00 → 2).
 - „Prozessgruppen“ kommt in 04 und K2 vor, ist in 07 aber nicht definiert (→ Offene Frage 3).
 - Teamgröße: 03 „zwei Teams mit jeweils sechs“, K1 „3 Teams · je 4“, V14 „2–3 Teams mit jeweils 4–6“.
+- Format: 07 nennt CSV; Welle 1 (`wave_01_2026_09_01_14`, 01.–14.09., 29.960 Zeilen) kam als Excel-Datei mit denselben 22 Spalten. **Beobachtung:** Excel speichert Codes als Zahlen (`status` 0 statt `00`, `station_plc` 50 statt `050`); der Import ergänzt die führenden Nullen (Stellenzahl wie im August-CSV).
 
 ## Anforderungen
 
