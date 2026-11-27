@@ -18,14 +18,22 @@
 
 	type NavItem = { href: string; label: string };
 
-	// Main navigation: add one line per new page (label text in messages/de.json).
+	// Main navigation: the analysis areas of DG §6 (label text in messages/de.json). The alarm
+	// detail has no entry: it is reached from the alarm list (/alarms/[id]).
 	const navigation: NavItem[] = [
-		{ href: resolve('/'), label: m.nav_start() },
-		{ href: resolve('/examples'), label: m.nav_examples() }
+		{ href: resolve('/'), label: m.nav_overview() },
+		{ href: resolve('/screw-points'), label: m.nav_screw_points() },
+		{ href: resolve('/trends'), label: m.nav_trends() },
+		{ href: resolve('/groups'), label: m.nav_groups() },
+		{ href: resolve('/alarms'), label: m.nav_alarms() },
+		{ href: resolve('/imports'), label: m.nav_imports() }
 	];
 
 	// Technical pages, shown separately at the bottom of the sidebar.
-	const systemNavigation: NavItem[] = [{ href: resolve('/api-docs'), label: m.nav_api_docs() }];
+	const systemNavigation: NavItem[] = [
+		{ href: resolve('/api-docs'), label: m.nav_api_docs() },
+		{ href: resolve('/examples'), label: m.nav_examples() }
+	];
 
 	function isActive(href: string): boolean {
 		const path = page.url.pathname;

@@ -50,6 +50,34 @@
 	   rounded-full for status pills. */
 }
 
+/*
+ * Small shared styles, usable on any element: class="link", class="btn-primary", …
+ * (@utility makes them real Tailwind classes, so hover:/disabled: variants still work.)
+ */
+
+/* Links: the guideline gives no link colour. Blue #0063B0 means "Info" status there, so links use
+   the text colour and are recognisable by the underline (not by colour alone). */
+@utility link {
+	@apply text-ink underline underline-offset-2 hover:text-ink-soft;
+}
+
+/* Buttons (DG §13): 4 px radius; disabled clearly looks disabled. */
+@utility btn {
+	@apply inline-flex items-center gap-2 rounded px-3 py-1.5 font-semibold disabled:cursor-not-allowed disabled:opacity-50;
+}
+/* Primary action: orange with dark text (never white text on orange). */
+@utility btn-primary {
+	@apply btn bg-brand text-ink hover:brightness-95;
+}
+/* Secondary action: neutral background, subtle border, normal text colour. */
+@utility btn-secondary {
+	@apply btn border border-line bg-surface text-ink hover:bg-surface-alt;
+}
+/* Dangerous action: red with white text. */
+@utility btn-danger {
+	@apply btn bg-critical text-white hover:brightness-95;
+}
+
 @layer base {
 	html {
 		@apply bg-canvas font-sans text-body text-ink;

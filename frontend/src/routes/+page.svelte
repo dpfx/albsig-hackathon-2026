@@ -1,22 +1,20 @@
 <script lang="ts">
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import PageShell from '#lib/components/PageShell.svelte';
+	import Panel from '#lib/components/Panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { resolve } from '$app/paths';
-	import type { PageProps } from './$types';
 
-	// No +page.ts here: this page only uses the layout's data (health).
-	let { data }: PageProps = $props();
+	// Quality overview (start page). Answers: how do FTTQ, rework and NOK develop (F1), and
+	// which findings became alarms (F6)? Plan: docs/FRONTEND.md. Data comes later from the API.
 </script>
 
-<PageShell title={m.start_title()} context={m.start_context()}>
-	<ul class="list-disc space-y-1 pl-6">
-		<li>{m.start_migration()} <code>{data.health?.migration ?? '–'}</code></li>
-		<li>
-			<a class="text-blue-700 underline" href={resolve('/api-docs')}>{m.start_api_docs_link()}</a>
-		</li>
-		<li>
-			<a class="text-blue-700 underline" href={resolve('/examples')}>{m.start_examples_link()}</a>:
-			{m.start_examples_description()}
-		</li>
-	</ul>
+<PageShell title={m.overview_title()} context={m.overview_context()}>
+	<div class="grid gap-6">
+		<Panel title={m.overview_panel_kpis()}>
+			<EmptyState />
+		</Panel>
+		<Panel title={m.overview_panel_alarms()}>
+			<EmptyState />
+		</Panel>
+	</div>
 </PageShell>
