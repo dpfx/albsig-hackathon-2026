@@ -157,6 +157,17 @@ Sollwerte, Toleranzen vs. Grenzwerte und Alarmschwellen sind in keinem Dokument 
   | A-FS-13 | 0,42 % | 2,00 % | 2,66 % | 1,18 % | 7,63 % |
   | A-FS-23/24 | 15,25 % | 7,57 % | 1,14 % | 1,43 % | 1,91 % |
 
+### Welle 1 (Beobachtung, 27.11., `Hackathon_Wave_1_Schraubstellen.xlsx`)
+
+Ausgewertet über die API, nach Import in die lokale Datenbank.
+
+- **W1** 29.960 Zeilen, `ingestion_batch = wave_01_2026_09_01_14`, 01.09. 00:30 bis 14.09. 23:42, 1.498 Produkte = 14.980 Schraubfälle. Import: 0 Duplikate, 0 abgelehnt. Wieder nur `plc_status` I und N.
+- **W2** FTTQ 98,70 % (August 97,87 %), Nacharbeit 1,30 % (2,13 %), finale NOK 0 (August 20). Alle finalen Zeilen sind I/00/00.
+- **W3** Nacharbeit je Schraubstelle niedriger als im August, außer **A-FS-8: 3,34 % (50 / 1.498) statt 2,08 %**.
+- **W4** **3 Produkte am 09.09. 09:49–09:50** (PRODUCT-003222, -003224, -003225) liefen an allen vier Schraubstellen von Station 120 mit **anderen Grenzwerten**: 110–145 Nm und 75–105° statt 85–115 Nm und 5–120°. Drehmoment 114,6–125,2 Nm, Status OK. Sie lösten zunächst einen kritischen Streuungsalarm aus (Fehlalarm). Seitdem vergleicht die Analyse nur noch Messungen mit dem Referenzprogramm (siehe Frage 13); die 3 Produkte stehen unter `other_programs`.
+- **W5** Winkel A-FS-8: Die Streuung war vom 29.08. (also schon in der Referenz) bis 04.09. 1,8- bis 3-fach erhöht und am 10.09. 1,8-fach, seit 11.09. normal (0,8- bis 1,2-fach). Median 47,5° (August) → 49,1°. Ein Streuungsalarm entstand und wurde wieder aufgelöst, weil der letzte Tag normal ist. Passt zu W3 und dazu, dass im August 23 von 61 Nacharbeitsfällen an A-FS-8 „Winkel zu hoch“ hatten. Ursache nicht bekannt.
+- **W6** 11 der 194 NIO-Erstversuche haben `angle_status 00` (im August hatten alle 612 eine 01).
+
 ## Abgabe und Ablauf
 
 - **Zeitplan (K6):**
@@ -208,6 +219,14 @@ Blockierend für die Kennzahlen:
    - **Überschneidung mit FTTQ:** 19 dieser 20 Fälle haben `attempt_count=1`. Nach der Definition
      aus 07 zählen sie als FTTQ (sofort OK), das Flag sagt aber NOK. Wir behalten beide
      Definitionen wie geliefert und weisen die Überschneidung aus (→ Frage 7).
+   - **Gründe mit Richtung** (`attempt_reasons`): ob eine Zeile NOK ist, entscheidet nur der
+     gelieferte Status (PLC-Code und die zwei Flags, Lernleitfaden 03: nicht überschreiben). Die
+     Werte liefern nur die Richtung: `torque_low` / `torque_high` / `torque_flag` (Flag 01, Wert
+     innerhalb der Grenzen, B10), `angle_low` / `angle_high` / `angle_flag`, `angle_no_value`
+     (999,99°). Dieselbe Regel erklärt die **Nacharbeit** über den Erstversuch (`rework_reasons`
+     in `/api/kpi`, `unexplained` bei Erstversuch ohne Kennung, B8). August: A-FS-7 meist NIO mit
+     Drehmoment zu niedrig, Station 120 fast nur Drehmoment zu niedrig ohne Winkel, A-FS-8 oft
+     Winkel zu hoch; die 20 finalen NOK sind alle `angle_low`.
    - Getestet mit Handrechnungen aus dem Lernleitfaden (W001–W004: 25 %; 200-Aufgaben-Fallstudie:
      1 %) und der August-Referenz (20 / 29.260).
 2. **Nenner** von FTTQ und Nacharbeitsquote: alle Schraubfälle? Das Beispiel in DG §8 passt dazu.
@@ -275,9 +294,14 @@ Grenzwerte:
       werden **ein** Alarm mit der Liste der betroffenen Schraubstellen (DG §12 „zusammengehörige
       Ereignisse zusammenfassen“, z. B. A-FS-23 + A-FS-24). Ein Alarm, der weiter besteht, wird
       aktualisiert, nicht neu erzeugt. Status: `open` → `acknowledged` (von einem Menschen
-      quittiert) → `resolved` (automatisch, sobald die Bedingung nicht mehr erfüllt ist: bei einer
-      Mittelwertverschiebung weicht der letzte Tag mit mindestens 5 Fällen nicht mehr ab). Kommt
-      das Problem zurück, entsteht ein neuer Alarm.
+      quittiert) → `resolved` (automatisch beim Auswerten, sobald die Bedingung nicht mehr
+      erfüllt ist: Der letzte Tag mit mindestens 5 Fällen weicht nicht mehr um 1 s ab bzw. streut
+      nicht mehr mindestens 1,5-mal so stark wie die Referenz). Kommt das Problem zurück, entsteht
+      ein neuer Alarm. Von Hand auflösen geht nicht; Quittieren löst nicht auf.
+    - **Nur gleiches Programm vergleichen** (Lernleitfaden 05): Die Daten haben keine
+      Programmnummer; Ersatz ist der Satz Grenzwerte einer Zeile. Statistik und Alarme verwenden
+      nur Messungen mit dem häufigsten Grenzwertsatz der Referenz. Andere Grenzwerte stehen in
+      `other_programs` (Prozess-Zeitreihe, Alarmdetail), vgl. W4.
     - **Mögliche Einflussfaktoren** im Alarmdetail sind nur Fakten aus den Daten, keine Ursachen:
       Werte von `station_plc`, `description`, `product_variant` und `fixture_carrier` in den neuen
       Daten, die es in der Referenz nicht gab (vgl. B13). Die Ursache bleibt „nicht bestätigt“.
