@@ -21,8 +21,8 @@ help: ## List all commands
 # --- Stack ---------------------------------------------------------------------------------
 up: .env ## Start everything in the background (builds images if needed)
 	$(COMPOSE) up -d --build
-	@printf '\n  App:      http://localhost:%s\n  API docs: http://localhost:%s/api/docs\n\n' \
-		"$(or $(FRONTEND_PORT),5173)" "$(or $(BACKEND_PORT),8000)"
+	@printf '\n  App:      http://localhost:%s\n  API docs: http://localhost:%s/api/docs\n  Mails:    http://localhost:%s\n\n' \
+		"$(or $(FRONTEND_PORT),5173)" "$(or $(BACKEND_PORT),8000)" "$(or $(MAILPIT_PORT),8025)"
 
 down: ## Stop everything (data is kept)
 	$(COMPOSE) down

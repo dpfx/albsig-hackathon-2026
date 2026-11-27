@@ -19,9 +19,11 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alarm, ScrewResult
+from app.events import on_import_finished
+from app.models import Alarm, ImportRun, ScrewResult
 from app.services.analysis import REFERENCE_BATCH, Filters, find_changes, natural_key
 from app.services.change_detection import ChangeFinding, Onset
+from app.services.notifications import notify_new_alarms
 
 AlarmKey = tuple[str, str, str, int]  # kind, metric, station, direction
 ACTIVE = ("open", "acknowledged")
@@ -103,6 +105,8 @@ class EvaluationResult:
     updated: int
     resolved: int
     active: int
+    notifications_sent: int = 0
+    notification_errors: int = 0
 
 
 def stations_of_screw_points(db: Session) -> dict[str, str]:
@@ -117,8 +121,9 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
     active = {a.id: a for a in db.scalars(select(Alarm).where(Alarm.status.in_(ACTIVE)))}
     plan = reconcile({(a.kind, a.metric, a.station, a.direction): a.id for a in active.values()}, candidates)
 
+    created = []
     for c in plan.create:
-        db.add(
+        created.append(
             Alarm(
                 kind=c.kind,
                 metric=c.metric,
@@ -133,6 +138,7 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
                 last_evaluated_at=now,
             )
         )
+    db.add_all(created)
     for alarm_id, c in plan.update:
         alarm = active[alarm_id]
         alarm.severity = c.severity
@@ -147,12 +153,26 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
         alarm.resolved_at = now
         alarm.last_evaluated_at = now
     db.commit()
+    # After the commit: a failing channel cannot undo the alarms. Only new alarms are sent.
+    sent, errors = notify_new_alarms(db, created)
     return EvaluationResult(
         created=len(plan.create),
         updated=len(plan.update),
         resolved=len(plan.resolve),
         active=len(plan.create) + len(plan.update),
+        notifications_sent=sent,
+        notification_errors=errors,
     )
+
+
+@on_import_finished
+def evaluate_after_import(db: Session, run: ImportRun) -> None:
+    """Listener (app/events.py): evaluate the alarms after every import that added rows.
+
+    A rejected file (run.error) or a file with only duplicates adds nothing new to evaluate.
+    """
+    if run.error is None and run.rows_inserted > 0:
+        evaluate_alarms(db, Filters())
 
 
 INFLUENCE_FIELDS = ("station_plc", "description", "product_variant", "fixture_carrier")

@@ -24,6 +24,8 @@ Everything runs in the `backend` container: `make test`, `docker compose exec ba
 - **Validation** lives in the schemas (`Field(min_length=…)`, `Literal[…]`); invalid input gets HTTP
   422 automatically (the frontend translates Pydantic's error `type`, never parse `msg`).
 - **No user-facing text from the backend.** The frontend owns all UI text (`frontend/messages/`).
+  Only exception: e-mail notifications (`app/services/notifications.py`), there is no frontend to
+  translate codes.
   - Domain errors: add a code to `ErrorCode`, then
     `raise api_error(404, ErrorCode.X, "<German fallback>", **params)` and list it on the route:
     `responses={404: {"model": ApiError}}`. The frontend needs a text for every code.
