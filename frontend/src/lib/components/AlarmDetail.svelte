@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { type Finding, alarmTitle, findingsOf, reasonText, statusTexts } from '#lib/alarms.ts';
+	import {
+		type Finding,
+		alarmTitle,
+		findingsOf,
+		reasonText,
+		statusTexts,
+		zoneTexts
+	} from '#lib/alarms.ts';
 	import type { Schemas } from '#lib/api.ts';
 	import { formatDate, formatDateTime, formatInt, formatNumber, formatRate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -154,6 +161,9 @@
 				<div class="mt-0.5 flex items-start gap-2">
 					<p class="min-w-0 flex-1 text-caption text-ink-2 tabular-nums">
 						{finding.screw_point_ids.join(', ')} · {period(finding)}
+						{#if finding.zone}
+							· {m.alarm_zone({ zone: zoneTexts[finding.zone]() })}
+						{/if}
 					</p>
 					<button
 						type="button"

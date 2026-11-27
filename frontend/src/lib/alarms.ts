@@ -49,6 +49,14 @@ export const severityTexts: Record<Severity, () => string> = {
 	warning: m.severity_warning
 };
 
+/** Zone of a finding's level between the technical limits (backend: app/services/zones.py). */
+export const zoneTexts: Record<NonNullable<Finding['zone']>, () => string> = {
+	normal: m.zone_normal,
+	info: m.zone_info,
+	warning: m.zone_warning,
+	critical: m.zone_critical
+};
+
 export const statusTexts: Record<AlarmStatus, () => string> = {
 	open: m.status_open,
 	acknowledged: m.status_acknowledged,

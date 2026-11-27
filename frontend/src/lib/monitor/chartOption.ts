@@ -279,6 +279,7 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 	const showMedian = v[`${metric}_median`];
 	const showBand = v[`${metric}_band`];
 	const showLimits = v[`${metric}_limits`];
+	const showZones = v[`${metric}_zones`];
 	const y = ctx.yAxes.length;
 
 	const values = inWindow(data.points, input.window, (p) => [
@@ -288,6 +289,7 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 	if (showBand && data.band) values.push(data.band.lower, data.band.upper);
 	if (showBand) values.push(data.reference.mean);
 	if (showLimits && data.limits) values.push(data.limits.min, data.limits.max);
+	if (showZones && data.zones) values.push(data.zones.info_low, data.zones.info_high);
 	const name = metric === 'torque' ? m.chart_axis_torque() : m.chart_axis_angle();
 	ctx.yAxes.push(valueAxis(index, name, niceBounds(values), 'left', true));
 
@@ -359,6 +361,32 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 					data: [
 						limitLine(data.limits.min, m.chart_limit_min(), 'insideEndBottom'),
 						limitLine(data.limits.max, m.chart_limit_max(), 'insideEndTop')
+					]
+				}
+			})
+		);
+	}
+
+	if (showZones && data.zones) {
+		// Zones between the limits (backend: app/services/zones.py): from the centre, info from
+		// info_pct and warning from warning_pct of the way to the limit; beyond the limit critical.
+		// Drawn in the status colours they stand for (info blue, warning yellow), very light.
+		const z = data.zones;
+		const band = (from: number, to: number, color: string) => [
+			{ yAxis: from, itemStyle: { color } },
+			{ yAxis: to }
+		];
+		const info = 'rgba(0, 99, 176, 0.07)';
+		const warning = 'rgba(255, 206, 10, 0.16)';
+		ctx.series.push(
+			helperSeries(`${metric}-zones`, index, y, {
+				markArea: {
+					silent: true,
+					data: [
+						band(z.limit_low, z.warning_low, warning),
+						band(z.warning_low, z.info_low, info),
+						band(z.info_high, z.warning_high, info),
+						band(z.warning_high, z.limit_high, warning)
 					]
 				}
 			})

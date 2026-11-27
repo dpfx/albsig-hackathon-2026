@@ -6,7 +6,7 @@
 </script>
 
 {#snippet sample(swatch: Swatch, on: boolean)}
-	{@const color = on ? swatch.color : '#B8C2CC'}
+	{@const color = on && 'color' in swatch ? swatch.color : '#B8C2CC'}
 	<svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true" class="shrink-0">
 		{#if swatch.kind === 'line'}
 			<line
@@ -31,6 +31,25 @@
 		{:else if swatch.kind === 'limits'}
 			<line x1="0" y1="1" x2="18" y2="1" stroke={color} stroke-width="1" stroke-dasharray="4 2" />
 			<line x1="0" y1="9" x2="18" y2="9" stroke={color} stroke-width="1" stroke-dasharray="4 2" />
+		{:else if swatch.kind === 'zones'}
+			<rect x="0" y="0" width="18" height="2.5" fill={on ? '#FFCE0A' : color} fill-opacity="0.6" />
+			<rect
+				x="0"
+				y="2.5"
+				width="18"
+				height="2.5"
+				fill={on ? '#0063B0' : color}
+				fill-opacity="0.25"
+			/>
+			<rect x="0" y="5" width="18" height="2.5" fill={on ? '#0063B0' : color} fill-opacity="0.25" />
+			<rect
+				x="0"
+				y="7.5"
+				width="18"
+				height="2.5"
+				fill={on ? '#FFCE0A' : color}
+				fill-opacity="0.6"
+			/>
 		{:else if swatch.kind === 'bar'}
 			<rect x="1" y="4" width="4" height="6" fill={color} fill-opacity="0.6" />
 			<rect x="7" y="1" width="4" height="9" fill={color} fill-opacity="0.6" />

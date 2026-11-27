@@ -14,7 +14,8 @@ export const COLORS = {
 	grid: '#EEF1F4',
 	surface2: '#F3F6FA',
 	critical: '#DF0029',
-	warning: '#FFCE0A'
+	warning: '#FFCE0A',
+	info: '#0063B0'
 } as const;
 
 /** The stacked panels of the chart, top to bottom. */
@@ -29,10 +30,12 @@ export type SeriesKey =
 	| 'torque_median'
 	| 'torque_band'
 	| 'torque_limits'
+	| 'torque_zones'
 	| 'angle_mean'
 	| 'angle_median'
 	| 'angle_band'
 	| 'angle_limits'
+	| 'angle_zones'
 	| 'n'
 	| 'alarms'
 	| 'reference_period';
@@ -45,6 +48,7 @@ export type Swatch =
 	| { kind: 'reference'; color: string }
 	| { kind: 'band'; color: string }
 	| { kind: 'limits'; color: string }
+	| { kind: 'zones' }
 	| { kind: 'bar'; color: string }
 	| { kind: 'area'; color: string; border: string };
 
@@ -58,6 +62,7 @@ const mean: Swatch = { kind: 'line', color: COLORS.brand, marker: 'rect' };
 const median: Swatch = { kind: 'line', color: COLORS.ink, dash: true, marker: 'rect' };
 const band: Swatch = { kind: 'band', color: COLORS.muted };
 const limits: Swatch = { kind: 'limits', color: COLORS.ink };
+const zones: Swatch = { kind: 'zones' };
 
 /** Legend per panel, shown on the panel's title line. Alarms and the reference period apply
  * to all panels and sit in the first legend. */
@@ -89,13 +94,15 @@ export const PANEL_LEGEND: Record<PanelKey, LegendItem[]> = {
 		{ key: 'torque_mean', label: m.legend_mean, swatch: mean },
 		{ key: 'torque_median', label: m.legend_median, swatch: median },
 		{ key: 'torque_band', label: m.legend_band, swatch: band },
-		{ key: 'torque_limits', label: m.legend_limits, swatch: limits }
+		{ key: 'torque_limits', label: m.legend_limits, swatch: limits },
+		{ key: 'torque_zones', label: m.legend_zones, swatch: zones }
 	],
 	angle: [
 		{ key: 'angle_mean', label: m.legend_mean, swatch: mean },
 		{ key: 'angle_median', label: m.legend_median, swatch: median },
 		{ key: 'angle_band', label: m.legend_band, swatch: band },
-		{ key: 'angle_limits', label: m.legend_limits, swatch: limits }
+		{ key: 'angle_limits', label: m.legend_limits, swatch: limits },
+		{ key: 'angle_zones', label: m.legend_zones, swatch: zones }
 	],
 	volume: [
 		{ key: 'n', label: m.legend_n, swatch: { kind: 'bar', color: COLORS.ink2 } },

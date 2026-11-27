@@ -54,6 +54,7 @@
 	"alarm_reference_sd": "Referenz-Streuung (s)",
 	"alarm_station": "Station {station}",
 	"alarm_value_n": "{value} · n {n}",
+	"alarm_zone": "Zone {zone}",
 	"alarms_acknowledge": "Quittieren",
 	"alarms_acknowledging": "Quittiert …",
 	"alarms_back": "Liste",
@@ -184,6 +185,7 @@
 	"legend_quality_ref": "Referenz",
 	"legend_reference_period": "Ref.-Zeitraum",
 	"legend_rework": "Nacharbeit",
+	"legend_zones": "Zonen",
 	"nav_api_docs": "API",
 	"nav_main_label": "Hauptnavigation",
 	"nav_monitoring": "Monitoring",
@@ -213,5 +215,9 @@
 	"validation_missing": "Angabe fehlt",
 	"validation_number": "keine gültige Zahl",
 	"validation_string_too_long": "höchstens {max} Zeichen",
-	"validation_string_too_short": "mindestens {min} Zeichen"
+	"validation_string_too_short": "mindestens {min} Zeichen",
+	"zone_critical": "Kritisch",
+	"zone_info": "Info",
+	"zone_normal": "Normal",
+	"zone_warning": "Warnung"
 }
