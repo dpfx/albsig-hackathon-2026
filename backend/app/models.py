@@ -3,9 +3,9 @@
 After changing a model, create a migration:  make migration m="describe the change"
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -95,3 +95,29 @@ class ScrewResult(Base):
     angle_max_deg: Mapped[float]
     angle_actual_deg: Mapped[float]
     angle_status: Mapped[str]
+
+
+class Alarm(Base):
+    """A persistent alarm: one ongoing change at one station (app/services/alarms.py has the rules).
+
+    Status: "open" (new), "acknowledged" (seen by a person), "resolved" (condition no longer met,
+    set automatically). An alarm that is still found is updated, not created again.
+    """
+
+    __tablename__ = "alarms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str]  # "mean_shift" or "spread_increase"
+    metric: Mapped[str]  # "torque" or "angle"
+    station: Mapped[str]
+    direction: Mapped[int]  # +1 rising, -1 falling
+    severity: Mapped[str]  # "warning" or "critical" (current value)
+    status: Mapped[str] = mapped_column(default="open", index=True)
+    screw_point_ids: Mapped[list[str]] = mapped_column(JSON)
+    details: Mapped[dict] = mapped_column(JSON)  # per screw point: delta, n, reference, ...
+    onset_started: Mapped[date | None]  # production date the change began (estimated)
+    onset_detected: Mapped[date | None]  # latest production date that still deviates
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -240,6 +240,18 @@ Grenzwerte:
     - Prozesswerte: nur Erstversuche (Status 10) ohne Abbrüche (`plc_status=N`, Platzhalter B11).
       So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
 
+    - **Persistente Alarme** (`backend/app/services/alarms.py`, `POST /api/alarms/evaluate`, z. B.
+      nach jeder Datenwelle): Befunde gleicher Art, Messgröße und Richtung an derselben Station
+      werden **ein** Alarm mit der Liste der betroffenen Schraubstellen (DG §12 „zusammengehörige
+      Ereignisse zusammenfassen“, z. B. A-FS-23 + A-FS-24). Ein Alarm, der weiter besteht, wird
+      aktualisiert, nicht neu erzeugt. Status: `open` → `acknowledged` (von einem Menschen
+      quittiert) → `resolved` (automatisch, sobald die Bedingung nicht mehr erfüllt ist: bei einer
+      Mittelwertverschiebung weicht der letzte Tag mit mindestens 5 Fällen nicht mehr ab). Kommt
+      das Problem zurück, entsteht ein neuer Alarm.
+    - **Mögliche Einflussfaktoren** im Alarmdetail sind nur Fakten aus den Daten, keine Ursachen:
+      Werte von `station_plc`, `description`, `product_variant` und `fixture_carrier` in den neuen
+      Daten, die es in der Referenz nicht gab (vgl. B13). Die Ursache bleibt „nicht bestätigt“.
+
     Alle Werte sind Parameter in `backend/app/services/change_detection.py` und `kpi.py`, also an
     einer Stelle änderbar. Getestet mit dem Alarmbeispiel A17 aus dem Lernleitfaden (45° → 60°,
     +33,3 %), den Streuungsbeispielen A/B (gleicher Mittelwert, s = 1,58 bzw. 7,91 Nm) und dem

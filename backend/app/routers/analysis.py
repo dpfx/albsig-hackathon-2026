@@ -38,6 +38,7 @@ from app.services.analysis import (
     load_cases,
     load_limits,
     load_measurements_by_point,
+    reference_filters,
 )
 from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
 
@@ -55,17 +56,6 @@ def filters_from_query(
 
 
 AnalysisFilters = Annotated[Filters, Depends(filters_from_query)]
-
-
-def reference_filters(filters: Filters, reference_from: date | None, reference_to: date | None) -> Filters:
-    """The reference keeps the content filters (same screw point, variant, carrier) but not the time."""
-    return Filters(
-        reference_from,
-        reference_to,
-        filters.screw_point_id,
-        filters.product_variant,
-        filters.fixture_carrier,
-    )
 
 
 def kpi_values(cases: list[Case]) -> KpiValues:

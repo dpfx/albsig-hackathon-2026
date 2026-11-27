@@ -117,7 +117,8 @@ def estimate_onset(
 
     Walks back from the latest period while its mean deviates from the reference by at least
     `min_effect_sd` in the same direction. A period with fewer than `min_bucket_n` cases ends the
-    run, it is too small to count as evidence. None if the latest period is not deviating.
+    run; at the end of the series such periods are skipped. None if the latest period with
+    enough cases is not deviating.
     """
     if not reference.stddev or reference.mean is None:
         return None
@@ -129,14 +130,18 @@ def estimate_onset(
         delta_sd = (stats.mean - reference.mean) / reference.stddev
         return 1 if delta_sd >= min_effect_sd else -1 if delta_sd <= -min_effect_sd else 0
 
-    if not buckets or direction(buckets[-1]) == 0:
+    # Trailing periods with too few cases are no evidence either way: skip them.
+    end = len(buckets) - 1
+    while end >= 0 and buckets[end].stats.n < min_bucket_n:
+        end -= 1
+    if end < 0 or direction(buckets[end]) == 0:
         return None
-    trend = direction(buckets[-1])
-    start = len(buckets) - 1
+    trend = direction(buckets[end])
+    start = end
     while start > 0 and direction(buckets[start - 1]) == trend:
         start -= 1
     return Onset(
         started=buckets[start].period_start,
-        detected=buckets[-1].period_start,
-        periods=len(buckets) - start,
+        detected=buckets[end].period_start,
+        periods=end - start + 1,
     )

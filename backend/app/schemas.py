@@ -33,6 +33,8 @@ class ErrorCode(StrEnum):
     EXAMPLE_NOT_FOUND = "example_not_found"  # EXAMPLE
     IMPORT_FILE_NOT_FOUND = "import_file_not_found"
     IMPORT_RUN_NOT_FOUND = "import_run_not_found"
+    ALARM_NOT_FOUND = "alarm_not_found"
+    ALARM_ALREADY_RESOLVED = "alarm_already_resolved"
 
 
 class ApiErrorDetail(BaseModel):
@@ -191,6 +193,58 @@ class FindingOut(BaseModel):
         "spread_increase: ratio, reference_stddev/_n, current_stddev/_n."
     )
     onset: OnsetOut | None = Field(description="Estimated start (mean shifts only).")
+
+
+# --- Alarms ---------------------------------------------------------------------------------
+
+
+class AlarmOut(OrmModel):
+    """One persistent alarm: an ongoing change at one station, possibly several screw points."""
+
+    id: int
+    kind: Literal["mean_shift", "spread_increase"]
+    metric: Literal["torque", "angle"]
+    station: str
+    direction: int = Field(description="+1 rising, -1 falling (spread increase: always +1).")
+    severity: Literal["warning", "critical"]
+    status: Literal["open", "acknowledged", "resolved"]
+    screw_point_ids: list[str]
+    details: dict[str, dict[str, float | int | None]] = Field(
+        description="Per screw point the observation: delta, delta_sd, reference_mean, "
+        "reference_n, current_mean, current_n (mean shift) or ratio, ... (spread increase)."
+    )
+    onset_started: date | None = Field(description="Production date the change began (estimated).")
+    onset_detected: date | None = Field(description="Latest production date that still deviates.")
+    detected_at: datetime = Field(description="When the alarm was first raised.")
+    last_evaluated_at: datetime
+    acknowledged_at: datetime | None
+    resolved_at: datetime | None
+    cause: Literal["not_confirmed"] = Field(
+        default="not_confirmed",
+        description="Interpretation: the technical cause is never confirmed by the data alone.",
+    )
+
+
+class Influence(BaseModel):
+    field: Literal["station_plc", "description", "product_variant", "fixture_carrier"]
+    values: list[str] = Field(description="Values in the new data that the reference never had.")
+
+
+class AlarmDetailOut(AlarmOut):
+    influences: list[Influence] = Field(
+        description="Possible influences: facts from the data, not causes (e.g. master-data change)."
+    )
+
+
+class AlarmUpdate(BaseModel):
+    status: Literal["acknowledged"]
+
+
+class EvaluationOut(BaseModel):
+    created: int
+    updated: int
+    resolved: int
+    active: int = Field(description="Open or acknowledged alarms after this evaluation.")
 
 
 # --- EXAMPLE --------------------------------------------------------------------------------
