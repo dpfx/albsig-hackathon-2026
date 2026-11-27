@@ -4,16 +4,25 @@ The rules themselves (what counts as FTTQ, NOK or a valid measurement) live in k
 timeseries.py; this module only selects rows and hands them over, so each rule exists once.
 """
 
+import re
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.models import ScrewResult
-from app.services.kpi import QualityKpis, compute_quality_kpis, is_final_nok
-from app.services.timeseries import is_process_measurement
+from app.services.kpi import (
+    GroupComparison,
+    QualityKpis,
+    compare_group_rates,
+    compute_quality_kpis,
+    is_final_nok,
+)
+from app.services.timeseries import Granularity, is_process_measurement, period_start
 
 # Reference = the historical August delivery (TASK.md: "August ist die historische Referenz").
 # Whether the ramp-up should be left out is open (TASK.md question 9): callers can narrow it by date.
@@ -145,3 +154,41 @@ def load_measurements(
         for timestamp, status, plc_status, value in db.execute(query)
         if is_process_measurement(status=status, plc_status=plc_status)
     ]
+
+
+GroupBy = Literal["screw_point_id", "product_variant", "fixture_carrier", "station"]
+RateMetric = Literal["fttq", "rework", "final_nok"]
+
+
+def kpis_by_period(cases: Iterable[Case], granularity: Granularity) -> list[tuple[date, QualityKpis]]:
+    grouped: dict[date, list[Case]] = defaultdict(list)
+    for case in cases:
+        grouped[period_start(case.timestamp, granularity)].append(case)
+    return [(start, kpis_of(grouped[start])) for start in sorted(grouped)]
+
+
+def _is_event(case: Case, metric: RateMetric) -> bool:
+    if metric == "fttq":
+        return case.attempt_count == 1
+    if metric == "rework":
+        return case.attempt_count > 1
+    return case.final_nok
+
+
+def group_rates(cases: Iterable[Case], by: GroupBy, metric: RateMetric) -> GroupComparison:
+    """Rate of `metric` per group, groups in natural order (A-FS-7 before A-FS-10).
+
+    `station` is offered as one reading of "Prozessgruppe" (TASK.md question 3 is still open).
+    """
+    counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for case in cases:
+        entry = counts[getattr(case, by)]
+        entry[0] += _is_event(case, metric)
+        entry[1] += 1
+    ordered = sorted(counts.items(), key=lambda item: _natural_key(item[0]))
+    return compare_group_rates({group: (e, n) for group, (e, n) in ordered})
+
+
+def _natural_key(text: str) -> list:
+    """"A-FS-7" before "A-FS-10": numbers compare as numbers."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]

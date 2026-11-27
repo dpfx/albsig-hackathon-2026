@@ -10,8 +10,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.db import DbSession
-from app.schemas import KpiSummary, KpiValues
-from app.services.analysis import REFERENCE_BATCH, Case, Filters, kpis_of, load_cases
+from app.schemas import GroupComparisonOut, KpiPoint, KpiSummary, KpiValues
+from app.services.analysis import (
+    REFERENCE_BATCH,
+    Case,
+    Filters,
+    GroupBy,
+    RateMetric,
+    group_rates,
+    kpis_by_period,
+    kpis_of,
+    load_cases,
+)
+from app.services.timeseries import Granularity
 
 router = APIRouter(tags=["analysis"])
 
@@ -68,3 +79,28 @@ def get_kpi(
     current = load_cases(db, filters)
     reference = load_cases(db, reference_filters(filters, reference_from, reference_to), batch=REFERENCE_BATCH)
     return KpiSummary(current=kpi_values(current), reference=kpi_values(reference))
+
+
+@router.get("/kpi/timeseries", response_model=list[KpiPoint])
+def get_kpi_timeseries(db: DbSession, filters: AnalysisFilters, granularity: Granularity = "day"):
+    """FTTQ, Nacharbeitsquote and finale NOK-Rate per calendar day or ISO week, with n."""
+    return [
+        KpiPoint(
+            period_start=start,
+            n=kpis.n,
+            fttq=kpis.fttq,
+            rework_rate=kpis.rework_rate,
+            final_nok_rate=kpis.final_nok_rate,
+        )
+        for start, kpis in kpis_by_period(load_cases(db, filters), granularity)
+    ]
+
+
+@router.get("/kpi/groups", response_model=GroupComparisonOut)
+def get_group_comparison(db: DbSession, filters: AnalysisFilters, by: GroupBy, metric: RateMetric):
+    """Compare groups by rate with n (screw point, variant, carrier, station).
+
+    The overall rate is weighted (all events / all cases). Groups with n < 30 are marked as not
+    sufficient. `station` is one reading of "Prozessgruppe" (TASK.md question 3 is open).
+    """
+    return group_rates(load_cases(db, filters), by, metric)

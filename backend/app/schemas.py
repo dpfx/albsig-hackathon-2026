@@ -4,7 +4,7 @@ FastAPI validates requests and responses against these classes and documents the
 OpenAPI spec (Swagger), from which the frontend's TypeScript types are generated.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -113,6 +113,29 @@ class KpiSummary(BaseModel):
     reference: KpiValues = Field(
         description="Same filters except time, on the reference batch (August by default)."
     )
+
+
+class KpiPoint(BaseModel):
+    period_start: date = Field(description="Calendar day, or the Monday of the ISO week.")
+    n: int
+    fttq: float | None
+    rework_rate: float | None
+    final_nok_rate: float | None
+
+
+class GroupRateOut(BaseModel):
+    group: str
+    events: int
+    n: int
+    rate: float | None
+    sufficient: bool = Field(description="n >= 30: enough cases for a comparison (team assumption).")
+
+
+class GroupComparisonOut(BaseModel):
+    events: int
+    n: int
+    rate: float | None = Field(description="Weighted overall rate: all events / all cases.")
+    groups: list[GroupRateOut]
 
 
 # --- EXAMPLE --------------------------------------------------------------------------------

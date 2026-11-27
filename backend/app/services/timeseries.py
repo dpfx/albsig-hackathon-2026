@@ -57,13 +57,18 @@ def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]
     ]
 
 
-def bucket_stats(
-    points: Iterable[tuple[datetime, float]], granularity: Literal["day", "week"]
-) -> list[Bucket]:
-    """Stats per calendar day or ISO week (the week starts on Monday), sorted by period."""
+Granularity = Literal["day", "week"]
+
+
+def period_start(timestamp: datetime, granularity: Granularity) -> date:
+    """Calendar day, or the Monday of the ISO week."""
+    day = timestamp.date()
+    return day - timedelta(days=day.weekday()) if granularity == "week" else day
+
+
+def bucket_stats(points: Iterable[tuple[datetime, float]], granularity: Granularity) -> list[Bucket]:
+    """Stats per calendar day or ISO week, sorted by period."""
     grouped: dict[date, list[float]] = defaultdict(list)
     for timestamp, value in points:
-        day = timestamp.date()
-        start = day - timedelta(days=day.weekday()) if granularity == "week" else day
-        grouped[start].append(value)
+        grouped[period_start(timestamp, granularity)].append(value)
     return [Bucket(period_start=start, stats=descriptive_stats(grouped[start])) for start in sorted(grouped)]
