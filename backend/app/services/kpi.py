@@ -4,7 +4,7 @@ Definitions (docs/TASK.md "KPI-Definitionen" + "Offene Fragen" #1):
 - FTTQ = Status 10 mit attempt_count == 1 / alle Schraubfälle
 - Nacharbeitsquote = Status 10 mit attempt_count > 1 / alle Schraubfälle
 - Finale NOK-Rate = Schraubfälle, deren Status-00-Zeile (finales Ergebnis) eine Fehler-Kennung
-  trägt (siehe `is_final_nok`) / alle Schraubfälle. Team decision 27.11., not confirmed by the
+  trägt (siehe `final_nok_reasons`) / alle Schraubfälle. Team decision 27.11., not confirmed by the
   organisers. Independent of attempt_count, so it works for 2, 3 or more attempts; computed on
   every API call from the delivered columns, nothing extra is stored.
 All three share the denominator "all considered Schraubfälle"; undefined (None), not 0, when
@@ -26,9 +26,33 @@ class QualityKpis:
     final_nok_rate: float | None
 
 
+# PLC legend (TASK.md question 4): C = Nachgearbeitet, I = OK, M = Manuell, N = NIO,
+# V = Nicht übertragen, X = Nicht benutzt.
+PLC_OK = {"I", "C"}  # C: OK after rework (team decision 27.11.); the rework counts via attempt_count
+
+
+def final_nok_reasons(*, plc_status: str, torque_status: str, angle_status: str) -> list[str]:
+    """Why the final (status 00) row is NOK; empty list = OK (team decision 27.11.).
+
+    - "plc_nio": the PLC reports N (NIO)
+    - "plc_unconfirmed": the PLC reports no OK (V, X, M or an unknown code)
+    - "torque" / "angle": torque_status / angle_status is 01
+    A case can have several reasons.
+    """
+    reasons = []
+    if plc_status == "N":
+        reasons.append("plc_nio")
+    elif plc_status not in PLC_OK:
+        reasons.append("plc_unconfirmed")
+    if torque_status == "01":
+        reasons.append("torque")
+    if angle_status == "01":
+        reasons.append("angle")
+    return reasons
+
+
 def is_final_nok(*, plc_status: str, torque_status: str, angle_status: str) -> bool:
-    """NOK rule for the final (status 00) row: any failure flag counts (team decision 27.11.)."""
-    return plc_status == "N" or torque_status == "01" or angle_status == "01"
+    return bool(final_nok_reasons(plc_status=plc_status, torque_status=torque_status, angle_status=angle_status))
 
 
 def compute_quality_kpis(

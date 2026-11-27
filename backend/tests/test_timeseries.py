@@ -46,12 +46,16 @@ def test_descriptive_stats_of_no_values_is_undefined():
     assert stats.stddev is None
 
 
-def test_process_values_use_first_attempts_without_aborts():
+def test_process_values_use_only_first_attempts_the_plc_reported_as_ok():
     # Eindeutige Versuchsauswahl (Lernleitfaden Abschnitt 05): nur Erstversuche (Status 10).
-    # Abbrüche (plc_status N) tragen Platzhalterwerte wie 999,99° (B11) und fallen heraus.
+    # Nur plc_status I (OK) ist eine bestätigte Messung. N (NIO) trägt oft Platzhalter wie 999,99°
+    # (B11); V/X/M (nicht übertragen, nicht benutzt, manuell) sind keine bestätigten Messwerte.
+    # Diese Fälle zählen trotzdem als NOK, nur ihre Zahlen fließen nicht in Mittelwert/Streuung.
     rows = [
         {"status": "10", "plc_status": "I", "angle_actual_deg": 45.0},
         {"status": "10", "plc_status": "N", "angle_actual_deg": 999.99},
+        {"status": "10", "plc_status": "V", "angle_actual_deg": 0.0},
+        {"status": "10", "plc_status": "M", "angle_actual_deg": 50.0},
         {"status": "00", "plc_status": "I", "angle_actual_deg": 47.0},
     ]
 

@@ -20,7 +20,7 @@ from app.services.kpi import (
     QualityKpis,
     compare_group_rates,
     compute_quality_kpis,
-    is_final_nok,
+    final_nok_reasons,
 )
 from app.services.change_detection import (
     ChangeFinding,
@@ -73,7 +73,11 @@ class Case:
     fixture_carrier: str
     station: str
     attempt_count: int
-    final_nok: bool
+    final_nok_reasons: list[str]
+
+    @property
+    def final_nok(self) -> bool:
+        return bool(self.final_nok_reasons)
 
 
 def _filtered(query: Select, filters: Filters, batch: str | None, exclude_batch: str | None) -> Select:
@@ -121,13 +125,13 @@ def load_cases(
         exclude_batch,
     )
     first: dict[tuple[str, str], dict] = {}
-    final: dict[tuple[str, str], bool] = {}
+    final: dict[tuple[str, str], list[str]] = {}
     for row in db.execute(query).mappings():
         key = (row["product_id"], row["screw_point_id"])
         if row["status"] == "10":
             first[key] = row
         else:
-            final[key] = is_final_nok(
+            final[key] = final_nok_reasons(
                 plc_status=row["plc_status"],
                 torque_status=row["torque_status"],
                 angle_status=row["angle_status"],
@@ -141,11 +145,20 @@ def load_cases(
             fixture_carrier=row["fixture_carrier"],
             station=row["station"],
             attempt_count=row["attempt_count"],
-            final_nok=final[key],
+            final_nok_reasons=final[key],
         )
         for key, row in first.items()
         if key in final
     ]
+
+
+def nok_reason_counts(cases: Iterable[Case]) -> dict[str, int]:
+    """Cases per final-NOK reason. A case with several reasons counts once per reason."""
+    counts: dict[str, int] = defaultdict(int)
+    for case in cases:
+        for reason in case.final_nok_reasons:
+            counts[reason] += 1
+    return dict(sorted(counts.items()))
 
 
 def kpis_of(cases: Iterable[Case]) -> QualityKpis:

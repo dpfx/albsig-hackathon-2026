@@ -43,10 +43,12 @@ def is_process_measurement(*, status: str, plc_status: str) -> bool:
     """Rows used for process statistics (team decision 27.11.).
 
     Only first attempts (status "10"), so every screw case counts once and first and repeat
-    attempts are not mixed (Lernleitfaden 05). Aborted attempts (plc_status "N") are left out:
-    they carry placeholder values such as 999.99° (TASK.md B11), not a measurement.
+    attempts are not mixed (Lernleitfaden 05). Only plc_status "I" (OK) is a confirmed
+    measurement: "N" (NIO) rows often carry placeholders such as 999.99° (TASK.md B11), and
+    V/X/M (not transmitted, not used, manual) are not confirmed values. Such cases still count as
+    NOK in the rates; only their numbers stay out of mean and spread.
     """
-    return status == "10" and plc_status != "N"
+    return status == "10" and plc_status == "I"
 
 
 def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:

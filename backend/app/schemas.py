@@ -111,6 +111,10 @@ class KpiValues(BaseModel):
         description="Final row with any failure flag (plc_status N, torque/angle status 01) / n. "
         "Team decision, not confirmed by the organisers."
     )
+    final_nok_reasons: dict[str, int] = Field(
+        description="Final-NOK cases per reason: plc_nio (PLC N), plc_unconfirmed (V, X, M or "
+        "unknown code), torque, angle (status 01). A case with several reasons counts per reason."
+    )
     period_from: datetime | None = Field(description="Earliest production time in the selection.")
     period_to: datetime | None = Field(description="Latest production time in the selection.")
 
@@ -167,7 +171,7 @@ class Band(BaseModel):
 
 
 class ProcessTimeseries(BaseModel):
-    """Torque or angle of one screw point over time. Measurements: first attempts without aborts."""
+    """Torque or angle of one screw point over time. Measurements: first attempts with plc_status I."""
 
     screw_point_id: str
     metric: Literal["torque", "angle"]
