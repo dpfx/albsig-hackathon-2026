@@ -141,7 +141,7 @@ Sollwerte, Toleranzen vs. Grenzwerte und Alarmschwellen sind in keinem Dokument 
 - **B9** 39 Zeilen von A-FS-7 haben `angle_status 01` bei `plc_status I` und `torque_status 00` (19 × Status 10, 20 × Status 00). Stichprobe: Winkel 8,3–9,9° bei `angle_min_deg` 10°.
 - **B10** Status und Grenzwerte decken sich nicht ganz: 62 Status-10-Zeilen haben `torque_status 01` bei Drehmoment innerhalb min–max, 98 Zeilen `angle_status 01` bei Winkel innerhalb min–max.
 - **B11** In den N-Zeilen kommen vor: Drehmoment 0,00 (30×) und 99,99 (14×), Winkel 999,99 (418×). Sie verzerren Mittelwert und Streuung (z. B. A-FS-13: Mittelwert 8,10, Standardabweichung 2,76 Nm, Median 8,06 Nm).
-  **Präzisierung (Stichprobe: erste 499 Datenzeilen, 27.11.):** `plc_status=N` tritt dort ausschließlich auf Status-10-Zeilen mit `attempt_count=2` auf, immer zusammen mit `torque_status=01`; `angle_status=01` fast immer zusammen mit `angle_actual_deg=999,99`. `torque_actual_nm` ist in diesen Abbruchzeilen aber **nicht** immer exakt 0,00/99,99, sondern oft ein beliebiger niedriger Wert deutlich unterhalb `torque_min_nm` (Beispiele: 0,2 / 0,4 / 1,31 / 11,3 / 30,3 / 31,1 Nm bei Sollbereich 85–115 bzw. 10,2–13,8 Nm). Für die Erkennung von Abbrüchen daher `plc_status=N` bzw. `torque_status`/`angle_status=01` verwenden, nicht einen Vergleich auf die zwei festen Platzhalterzahlen.
+  **Präzisierung (Zählung über die ganze CSV, 27.11.):** Alle 612 `N`-Zeilen haben `torque_status=01` **und** `angle_status=01`. Nur 418 davon haben den Winkel-Platzhalter 999,99°. `torque_actual_nm` ist in den Abbruchzeilen meist **kein** fester Platzhalter, sondern ein beliebiger Wert weit unter `torque_min_nm` (Beispiele: 0,2 / 0,4 / 1,31 / 11,3 / 30,3 / 31,1 Nm bei Sollbereich 85–115 bzw. 10,2–13,8 Nm). Abbrüche deshalb über `plc_status=N` erkennen, nicht über einen Vergleich mit festen Platzhalterzahlen, und für Drehmoment-/Winkelstatistiken ausschließen. Hinweis: Die CSV hat CRLF-Zeilenenden; wer die letzte Spalte (`angle_status`) ohne Entfernen des `\r` vergleicht, findet keine Treffer.
 - **B12** Grenzwerte sind je Schraubstelle konstant; es gibt 4 Grenzwertgruppen.
 - **B13** Stammdatenwechsel: `station_plc` von A-FS-7 ist 050 bis 06.08., danach 130. Die Beschreibungen von A-FS-7/8 ändern sich um den 06.08. A-FS-9/10/11 haben bei 17 Produkten (19.–22.08.) `station_plc` 070 statt 060.
 - **B14** Nacharbeit tritt paarweise auf: A-FS-21 + A-FS-22 und A-FS-23 + A-FS-24 haben identische Anzahlen und erscheinen gemeinsam. 401 von 2.926 Produkten haben mindestens einen Nacharbeitsfall.
@@ -185,24 +185,23 @@ Blockierend für die Kennzahlen:
 
 1. **NOK-Rate:** Wie ist NOK definiert? Mögliche Kandidaten sind `plc_status = N`, `torque_status` / `angle_status = 01`, ausgewertet auf Status 10 oder Status 00. Auf Status 00 wäre NOK im August 0 (B7).
 
-   **Team-Annahme (Rolle B, 27.11., vorläufig, nicht von den Organisatoren bestätigt):**
-   - *Erstversuch-NOK* (ein Schraubfall wird nicht direkt im ersten Versuch OK, braucht einen
-     zweiten/dritten/vierten Versuch) ist zahlengleich mit der Nacharbeitsquote (Status 10 mit
-     `attempt_count > 1`) — keine eigene Kennzahl, nur ein anderer Name.
-   - *Finale NOK-Rate* (die im Lernleitfaden, Abschnitt 04, unterschiedene zweite Variante:
-     „endgültig NOK / abgeschlossene Aufgaben“) wird so definiert: ein Schraubfall ist final NOK,
-     wenn seine letzte (abschließende) Status-00-Zeile selbst noch eine Fehler-Kennung trägt
-     (`plc_status=N` oder `torque_status`/`angle_status=01`) — unabhängig davon, ob das der 2.,
-     3. oder 4. Versuch war. Keine neue CSV-Spalte/-Zeile nötig: der Wert wird bei jeder API-
-     Abfrage live aus den vorhandenen Spalten berechnet, nicht gespeichert.
-   - Mit diesem Kandidaten ist die finale NOK-Rate im August laut B7 **0 %** (Status 00 ist dort
-     immer `plc_status=I`) — jede Nacharbeit wurde im historischen Datensatz erfolgreich behoben.
-     Das ist ein echter Befund, keine Fehlberechnung; sobald eine künftige Datenwelle einen Fall
-     mit fehlerhafter Abschlusszeile enthält, wird er automatisch mitgezählt.
-   - Umgesetzt in `backend/app/services/kpi.py` (`compute_quality_kpis`), getestet mit den
-     Handrechnungen aus dem Lernleitfaden (W001–W004: 25 %; 200-Aufgaben-Fallstudie: 1 %) und der
-     August-Referenz (0 %). Noch offen: Bestätigung durch die Organisatoren, und ob „NOK-Rate“ in
-     der API diese finale Variante oder doch die Erstversuch-Variante meinen soll.
+   **Team-Entscheidung (Rollen B+C, 27.11., von den Organisatoren noch nicht bestätigt):**
+   - *Erstversuch-NOK* (Schraubfall braucht einen 2., 3., … Versuch) ist zahlengleich mit der
+     Nacharbeitsquote (Status 10 mit `attempt_count > 1`). Das ist keine eigene Kennzahl.
+   - *Finale NOK-Rate* (Lernleitfaden Abschnitt 04: „endgültig NOK / abgeschlossene Aufgaben“):
+     Ein Schraubfall ist final NOK, wenn seine Status-00-Zeile **irgendeine** Fehler-Kennung trägt:
+     `plc_status=N` oder `torque_status=01` oder `angle_status=01`. Das gilt unabhängig von der
+     Zahl der Versuche. Der Wert wird bei jeder API-Abfrage live berechnet, nichts wird
+     zusätzlich gespeichert. Die Regel steht an einer Stelle: `is_final_nok` in
+     `backend/app/services/kpi.py`.
+   - **Beobachtung August:** 20 von 29.260 Schraubfällen sind final NOK (0,07 %), alle an A-FS-7
+     und alle über `angle_status=01` (B9). `plc_status=N` und `torque_status=01` kommen auf Status
+     00 nie vor.
+   - **Überschneidung mit FTTQ:** 19 dieser 20 Fälle haben `attempt_count=1`. Nach der Definition
+     aus 07 zählen sie als FTTQ (sofort OK), das Flag sagt aber NOK. Wir behalten beide
+     Definitionen wie geliefert und weisen die Überschneidung aus (→ Frage 7).
+   - Getestet mit Handrechnungen aus dem Lernleitfaden (W001–W004: 25 %; 200-Aufgaben-Fallstudie:
+     1 %) und der August-Referenz (20 / 29.260).
 2. **Nenner** von FTTQ und Nacharbeitsquote: alle Schraubfälle? Das Beispiel in DG §8 passt dazu.
 3. **Prozessgruppe:** Welche Spalte ist gemeint: `station`, `station_plc` oder `description`? Die beiden letzten wechseln innerhalb einer Schraubstelle (B13).
 
@@ -211,7 +210,7 @@ Wichtig für Analyse und Alarme:
 4. Bedeutung von `plc_status` I/N und `torque_status` / `angle_status` 00/01. Gibt es Kriterien jenseits von min–max (B10)?
 5. Bedeutung von 0,00 / 99,99 Nm und 999,99° (Abbruch?). Sollen diese Werte aus den Drehmoment- und Winkel-Statistiken heraus (B11)?
 6. Warum haben 12 Nacharbeitsfälle einen Erstversuch mit I/00/00 (B8)?
-7. Sind die 20 finalen Zeilen von A-FS-7 mit `angle_status 01` bei `plc_status I` OK oder NOK (B9)?
+7. Sind die 20 finalen Zeilen von A-FS-7 mit `angle_status 01` bei `plc_status I` OK oder NOK (B9)? Das Team zählt sie vorläufig als NOK (siehe Frage 1). 19 davon haben `attempt_count=1`, zählen also gleichzeitig als FTTQ.
 8. Ist der Stammdatenwechsel (B13) eine echte Prozessänderung oder nur Datenpflege?
 9. Referenz: der ganze August oder ohne die Hochlaufphase? Ist eine rollierende Referenz erwünscht (DG §10 nennt beide)?
 
@@ -224,6 +223,26 @@ Grenzwerte:
 
 12. Sind `*_min` / `*_max` Toleranz oder Grenzwert? Einen Sollwert gibt es in den Daten nicht (03 nennt „Sollwert, Toleranz und Grenzwert“).
 13. Sind Alarmschwellen und Schweregrade eine Teamentscheidung? Sie sind nirgends vorgegeben.
+
+    **Team-Annahme (Rollen B+C, 27.11., vorläufig):** Abweichungen werden in Vielfachen der
+    Referenz-Standardabweichung s gemessen, nicht in % vom Mittelwert. Grund: Die Schraubstellen
+    streuen sehr unterschiedlich (Winkel A-FS-9 ca. 0,25°, Drehmoment A-FS-9 ca. 12 Nm, B16). Eine
+    %-Schwelle würde an der einen Stelle echte Drifts übersehen und an der anderen Fehlalarme
+    auslösen.
+    - Mindestfallzahl `min_n = 30` für Referenz, aktuellen Zeitraum und Gruppenvergleich.
+    - Mittelwertverschiebung: ab 1 s „warning", ab 2 s „critical".
+    - Streuungszunahme bei gleichem Mittelwert: ab Faktor 1,5 „warning", ab 2 „critical".
+    - Beginn einer Veränderung: der erste Tag bzw. die erste Woche der letzten ununterbrochenen
+      Folge von Zeiträumen, die mindestens 1 s in dieselbe Richtung abweichen. Zeiträume mit weniger
+      als 5 Fällen unterbrechen die Folge.
+    - Prozesswerte: nur Erstversuche (Status 10) ohne Abbrüche (`plc_status=N`, Platzhalter B11).
+      So zählt jeder Schraubfall einmal, und Erst- und Wiederholversuche werden nicht gemischt.
+
+    Alle Werte sind Parameter in `backend/app/services/change_detection.py` und `kpi.py`, also an
+    einer Stelle änderbar. Getestet mit dem Alarmbeispiel A17 aus dem Lernleitfaden (45° → 60°,
+    +33,3 %), den Streuungsbeispielen A/B (gleicher Mittelwert, s = 1,58 bzw. 7,91 Nm) und dem
+    Fallzahl-Beispiel WT-04 (n = 10 → kein Alarm). Die Referenz (ganzer August oder ohne
+    Hochlaufphase, Frage 9) wird beim Aufruf übergeben und ist noch nicht festgelegt.
 
 Produktkontext (nachgetragen beim Import, 27.11.):
 
