@@ -26,11 +26,12 @@ from app.services.kpi import (
 from app.services.change_detection import (
     ChangeFinding,
     Onset,
-    detect_spread_increase,
     RateBucket,
-    detect_rework_increase,
-    estimate_level_onset,
-    estimate_spread_onset,
+    detect_spread_increase,
+    episodes,
+    level_direction,
+    rework_episodes,
+    spread_direction,
 )
 from app.services.zones import (
     DEFAULT_INFO_PCT,
@@ -266,14 +267,18 @@ def _level_finding(point: str, metric: str, ref: Stats, run: Stats, config: Zone
     )
 
 
+MAX_GAP_DAYS = 2  # normal days inside an episode that do not end it (one event stays one event)
+
+
 def find_changes(
     db: Session, filters: Filters, reference: Filters
-) -> list[tuple[ChangeFinding, Onset | None]]:
+) -> list[tuple[ChangeFinding, Onset]]:
     """Level and spread changes per screw point and metric, plus rising rework rates.
 
     Only measurements with the reference program are compared. Without a date filter the new data
-    waves are searched (everything outside the reference batch). Each finding is decided on the
-    current run of deviating days and its numbers describe exactly that run.
+    waves are searched (everything outside the reference batch). Every episode of deviating days
+    in that period is a finding (onset.ongoing: still going on at the latest day); its numbers
+    describe exactly that episode. Ongoing findings come first.
     Severity (team decision 27.11.) comes from the zones between the limits (services/zones.py):
     level = zone of the run median; spread = the worse zone of median +- 3 s (where 99.7 % of the
     values reach). Normal and info zone both give severity "info" (shown, no alarm). Critical first.
@@ -298,14 +303,13 @@ def find_changes(
                 inside = ((current_days >= onset.started) & (current_days <= onset.detected)).to_numpy()
                 return descriptive_stats(current["value"].to_numpy()[inside])
 
-            onset = estimate_level_onset(days, ref, lambda median: zone_of(median, config)[1])
-            if onset:
+            zone_direction = lambda median, config=config: zone_of(median, config)[1]  # noqa: E731
+            for onset in episodes(days, level_direction(ref, zone_direction), max_gap=MAX_GAP_DAYS):
                 level = _level_finding(point, metric, ref, run_stats(onset), config)
                 if level:
                     results.append((level, onset))
 
-            onset = estimate_spread_onset(days, ref)
-            if onset:
+            for onset in episodes(days, spread_direction(ref), max_gap=MAX_GAP_DAYS):
                 run = run_stats(onset)
                 spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=run)
                 if spread:
@@ -315,8 +319,18 @@ def find_changes(
                     spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
                     results.append((spread, onset))
     results.extend(find_rework_increases(db, filters, reference, exclude))
+    results = [(finding, onset) for finding, onset in results if worth_reporting(finding, onset)]
     order = {"critical": 0, "warning": 1, "info": 2}
-    return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))
+    return sorted(
+        results,
+        key=lambda r: (not r[1].ongoing, order[r[0].severity], natural_key(r[0].group), r[0].metric, r[1].started),
+    )
+
+
+def worth_reporting(finding: ChangeFinding, onset: Onset) -> bool:
+    """Ongoing findings always count (a critical one alarms on day 1). A past episode of a single
+    day is a spike that is already over, not an event (real data: one-day rework spikes at A-FS-8)."""
+    return onset.ongoing or onset.periods >= 2
 
 
 ZONE_ORDER = ["normal", "info", "warning", "critical"]
@@ -325,7 +339,7 @@ ZONE_ORDER = ["normal", "info", "warning", "critical"]
 def find_rework_increases(
     db: Session, filters: Filters, reference: Filters, exclude: str | None
 ) -> list[tuple[ChangeFinding, Onset]]:
-    """Rising rework rate per screw point against its reference rate (p-chart per day).
+    """Episodes of a rising rework rate per screw point against its reference rate (p-chart per day).
 
     The params also count the rework reasons of the cases since the onset ("reason_<code>").
     """
@@ -342,14 +356,13 @@ def find_rework_increases(
             for day, row in per_day.iterrows()
         ]
         ref = reference_by_point.get(point)
-        found = detect_rework_increase(
+        for finding, onset in rework_episodes(
             group=point,
             reference_events=int((ref["attempt_count"] > 1).sum()) if ref is not None else 0,
             reference_n=len(ref) if ref is not None else 0,
             days=days,
-        )
-        if found:
-            finding, onset = found
+            max_gap=MAX_GAP_DAYS,
+        ):
             case_days = cases["day"].dt.date
             since_onset = cases[((case_days >= onset.started) & (case_days <= onset.detected)).to_numpy()]
             for reason, count in reason_counts(since_onset, "rework_reasons").items():

@@ -7,7 +7,7 @@ identical alarms. Lernleitfaden 07: an ongoing anomaly is not reported again as 
 
 from datetime import date
 
-from app.services.alarms import group_findings, reconcile
+from app.services.alarms import StoredAlarm, group_findings, reconcile
 from app.services.change_detection import ChangeFinding, Onset
 
 STATIONS = {"A-FS-21": "120", "A-FS-22": "120", "A-FS-23": "120", "A-FS-24": "120", "A-FS-8": "50"}
@@ -100,10 +100,14 @@ def test_an_unconfirmed_warning_does_not_join_a_critical_alarm():
     assert [f["kind"] for f in candidate.findings] == ["rework_increase"]
 
 
+def active(alarm_id, station, started=date(2026, 9, 2), detected=date(2026, 9, 3)):
+    return StoredAlarm(id=alarm_id, station=station, active=True, started=started, detected=detected)
+
+
 def test_reconcile_creates_updates_and_resolves_per_station():
     candidates = group_findings([(shift("A-FS-23", 15), ONGOING), (spread("A-FS-8"), ONGOING)], STATIONS)
 
-    plan = reconcile({"120": 7, "60": 9}, candidates)
+    plan = reconcile([active(7, "120"), active(9, "60")], candidates)
 
     assert [c.key for c in plan.create] == ["50"]
     assert [(alarm_id, c.key) for alarm_id, c in plan.update] == [(7, "120")]
@@ -111,6 +115,43 @@ def test_reconcile_creates_updates_and_resolves_per_station():
 
 
 def test_reconcile_without_findings_resolves_everything_active():
-    plan = reconcile({"120": 7}, [])
+    plan = reconcile([active(7, "120")], [])
+
+    assert (plan.create, plan.update, plan.resolve) == ([], [], [7])
+
+
+# Episoden über die Historie (07.12.): auch Probleme, die innerhalb einer Lieferung begonnen und
+# geendet haben, werden ein (behobener) Alarm, damit die Historie vollständig ist.
+
+PAST = Onset(started=date(2026, 9, 2), detected=date(2026, 9, 4), periods=3, ongoing=False)
+LATER_PAST = Onset(started=date(2026, 10, 20), detected=date(2026, 10, 22), periods=3, ongoing=False)
+
+
+def test_a_past_episode_becomes_an_alarm_that_is_already_over():
+    [candidate] = group_findings([(shift("A-FS-23", 15), PAST)], STATIONS)
+
+    assert candidate.ongoing is False
+    assert (candidate.onset_started, candidate.onset_detected) == (date(2026, 9, 2), date(2026, 9, 4))
+
+
+def test_episodes_of_one_station_far_apart_are_separate_alarms():
+    candidates = group_findings([(shift("A-FS-23", 15), PAST), (rework("A-FS-21"), LATER_PAST)], STATIONS)
+
+    assert [(c.key, c.onset_started) for c in candidates] == [("120", date(2026, 9, 2)), ("120", date(2026, 10, 20))]
+
+
+def test_a_past_episode_already_stored_is_not_created_again():
+    [candidate] = group_findings([(shift("A-FS-23", 15), PAST)], STATIONS)
+    stored = StoredAlarm(id=3, station="120", active=False, started=date(2026, 9, 2), detected=date(2026, 9, 4))
+
+    plan = reconcile([stored], [candidate])
+
+    assert (plan.create, [alarm_id for alarm_id, _ in plan.update], plan.resolve) == ([], [3], [])
+
+
+def test_an_active_alarm_whose_episode_ended_is_resolved():
+    [candidate] = group_findings([(shift("A-FS-23", 15), PAST)], STATIONS)
+
+    plan = reconcile([active(7, "120", detected=date(2026, 9, 3))], [candidate])
 
     assert (plan.create, plan.update, plan.resolve) == ([], [], [7])

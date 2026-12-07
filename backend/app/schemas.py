@@ -249,9 +249,10 @@ class ProcessTimeseries(BaseModel):
 
 
 class OnsetOut(BaseModel):
-    started: date = Field(description="First day of the current deviating run (estimated start).")
-    detected: date = Field(description="Latest day of the run (when it was detected).")
-    periods: int
+    started: date = Field(description="First day of the episode (estimated start).")
+    detected: date = Field(description="Latest deviating day of the episode.")
+    periods: int = Field(description="Deviating days in the episode.")
+    ongoing: bool = Field(default=True, description="The latest day with enough cases still deviates.")
 
 
 class FindingOut(BaseModel):
@@ -328,6 +329,7 @@ class AlarmFindingOut(BaseModel):
     onset_started: date | None
     onset_detected: date | None
     periods: int | None = Field(description="Deviating days in a row (null for older alarms).")
+    ongoing: bool | None = Field(default=None, description="Episode still going on (null for older alarms).")
     zone: Literal["normal", "info", "warning", "critical"] | None = None
     details: dict[str, dict[str, float | int | None]]
 
@@ -398,6 +400,9 @@ class EvaluationOut(BaseModel):
     updated: int
     resolved: int
     active: int = Field(description="Open or acknowledged alarms after this evaluation.")
+    recorded: int = Field(
+        default=0, description="Past episodes (began and ended in the new data) stored as resolved alarms, no message."
+    )
     escalated: int = Field(description="Ongoing alarms that rose from warning to critical.")
     notifications_sent: int = Field(description="Messages sent for new alarms (all channels).")
     notification_errors: int = Field(description="Messages that failed; see the backend log.")

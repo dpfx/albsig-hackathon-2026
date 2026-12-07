@@ -95,7 +95,7 @@ def test_findings_report_a_mean_shift_with_its_onset(client, db):
     assert finding["params"]["delta_sd"] == pytest.approx(15 / 5.085, abs=0.01)
     assert finding["params"]["reference_n"] == 30
     assert finding["params"]["current_n"] == 30
-    assert finding["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3}
+    assert finding["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3, "ongoing": True}
 
 
 def test_findings_are_empty_when_nothing_changed(client, db):
@@ -118,7 +118,7 @@ def test_findings_report_a_spread_increase(client, db):
     findings = client.get("/api/findings").json()
 
     assert [(f["kind"], f["severity"]) for f in findings] == [("spread_increase", "critical")]
-    assert findings[0]["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3}
+    assert findings[0]["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3, "ongoing": True}
 
 
 def add_other_program(db, n=3):
@@ -184,6 +184,6 @@ def test_a_recent_shift_is_not_diluted_by_many_normal_days(client, db):
 
     [finding] = [f for f in client.get("/api/findings").json() if f["kind"] == "mean_shift"]
 
-    assert finding["onset"] == {"started": "2026-09-13", "detected": "2026-09-15", "periods": 3}
+    assert finding["onset"] == {"started": "2026-09-13", "detected": "2026-09-15", "periods": 3, "ongoing": True}
     assert finding["params"]["current_n"] == 30  # only the deviating days
     assert finding["params"]["current_mean"] == 52

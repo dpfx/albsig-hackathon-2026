@@ -50,7 +50,7 @@ def test_a_shift_at_two_screw_points_of_one_station_becomes_one_alarm(client, db
     summary = client.post("/api/alarms/evaluate").json()
     alarms = client.get("/api/alarms").json()
 
-    assert summary == {"created": 1, "updated": 0, "resolved": 0, "active": 1, "escalated": 0, "notifications_sent": 0, "notification_errors": 0}
+    assert summary == {"created": 1, "updated": 0, "resolved": 0, "active": 1, "recorded": 0, "escalated": 0, "notifications_sent": 0, "notification_errors": 0}
     [alarm] = alarms
     assert alarm["kind"] == "mean_shift"
     assert alarm["metric"] == "angle"
@@ -74,7 +74,7 @@ def test_an_ongoing_alarm_is_updated_not_created_again(client, db):
 
     summary = client.post("/api/alarms/evaluate").json()
 
-    assert summary == {"created": 0, "updated": 1, "resolved": 0, "active": 1, "escalated": 0, "notifications_sent": 0, "notification_errors": 0}
+    assert summary == {"created": 0, "updated": 1, "resolved": 0, "active": 1, "recorded": 0, "escalated": 0, "notifications_sent": 0, "notification_errors": 0}
     [alarm] = client.get("/api/alarms").json()
     assert alarm["onset_started"] == "2026-09-01"
     assert alarm["onset_detected"] == "2026-09-04"
@@ -102,11 +102,26 @@ def test_alarm_is_resolved_when_the_latest_day_is_normal_again(client, db):
 
     summary = client.post("/api/alarms/evaluate").json()
 
-    assert summary == {"created": 0, "updated": 0, "resolved": 1, "active": 0, "escalated": 0, "notifications_sent": 0, "notification_errors": 0}
+    assert summary == {"created": 0, "updated": 0, "resolved": 1, "active": 0, "recorded": 0, "escalated": 0, "notifications_sent": 0, "notification_errors": 0}
     [alarm] = client.get("/api/alarms").json()
     assert alarm["status"] == "resolved"
     assert alarm["resolved_at"] is not None
     assert client.get("/api/alarms", params={"status": "open"}).json() == []
+
+
+def test_a_shift_that_ended_inside_one_delivery_is_recorded_as_a_resolved_alarm(client, db):
+    # Wellen 5/6 umfassen je einen ganzen Monat: ein Problem kann darin beginnen und enden.
+    add_reference(db)
+    add_wave(db, 1, 3, 58.0, 62.0)  # 01.-03.09. shifted
+    add_wave(db, 4, 3, 40.0, 50.0, prefix="T")  # 04.-06.09. normal again (3 days > 2-day gap)
+
+    summary = client.post("/api/alarms/evaluate").json()
+
+    assert (summary["created"], summary["recorded"], summary["active"]) == (0, 1, 0)
+    [alarm] = client.get("/api/alarms").json()
+    assert alarm["status"] == "resolved"
+    assert (alarm["onset_started"], alarm["onset_detected"]) == ("2026-09-01", "2026-09-03")
+    assert client.post("/api/alarms/evaluate").json()["recorded"] == 0  # stored once
 
 
 def test_a_resolved_alarm_cannot_be_acknowledged(client, db):
