@@ -636,9 +636,15 @@ function addFindingAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 			: f.metric === 'measurement'
 				? ['rework']
 				: [f.metric];
+	// Program changes and contradictory OKs span weeks or single days: marked only when chosen.
+	const onlyWhenSelected = (f: Schemas['FindingOut']) =>
+		f.metric === 'program' || f.metric === 'measurement';
 	const selected = input.selectedFinding;
 	const areas = input.findings
-		.filter((f) => f.onset && (selected ? findingKey(f) === selected : !inAlarm(f)))
+		.filter(
+			(f) =>
+				f.onset && (selected ? findingKey(f) === selected : !inAlarm(f) && !onlyWhenSelected(f))
+		)
 		.filter((f) =>
 			input.screwPoint === null ? f.metric === 'rework' : f.group === input.screwPoint
 		)
