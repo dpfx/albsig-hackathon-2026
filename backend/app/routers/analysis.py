@@ -28,7 +28,6 @@ from app.schemas import (
 )
 from app.services.analysis import (
     REFERENCE_BATCH,
-    Case,
     Filters,
     UNITS,
     GroupBy,
@@ -40,7 +39,7 @@ from app.services.analysis import (
     kpis_by_period,
     kpis_of,
     load_cases,
-    load_measurements_by_point,
+    load_measurements,
     reason_counts,
     reference_filters,
     reference_program,
@@ -51,7 +50,8 @@ from app.services.analysis import (
     zone_settings,
 )
 from app.services.cache import cached
-from app.services.timeseries import Granularity, bucket_stats, descriptive_stats
+from app.services.dataset import get_dataset
+from app.services.timeseries import Granularity, descriptive_stats, frame_buckets
 
 router = APIRouter(tags=["analysis"])
 
@@ -69,9 +69,9 @@ def filters_from_query(
 AnalysisFilters = Annotated[Filters, Depends(filters_from_query)]
 
 
-def kpi_values(cases: list[Case]) -> KpiValues:
+def kpi_values(cases) -> KpiValues:
     kpis = kpis_of(cases)
-    timestamps = [c.timestamp for c in cases]
+    timestamps = cases["production_timestamp"]
     return KpiValues(
         n=kpis.n,
         fttq=kpis.fttq,
@@ -79,8 +79,8 @@ def kpi_values(cases: list[Case]) -> KpiValues:
         final_nok_rate=kpis.final_nok_rate,
         final_nok_reasons=reason_counts(cases, "final_nok_reasons"),
         rework_reasons=reason_counts(cases, "rework_reasons"),
-        period_from=min(timestamps, default=None),
-        period_to=max(timestamps, default=None),
+        period_from=timestamps.min().to_pydatetime() if len(timestamps) else None,
+        period_to=timestamps.max().to_pydatetime() if len(timestamps) else None,
     )
 
 
@@ -160,14 +160,14 @@ def get_process_timeseries(
     filters.screw_point_id = screw_point_id
 
     def compute():
-        reference_measurements = load_measurements_by_point(
+        reference_measurements = load_measurements(
             db, reference_filters(filters, reference_from, reference_to), metric, batch=REFERENCE_BATCH
-        ).get(screw_point_id, [])
-        measurements = load_measurements_by_point(db, filters, metric).get(screw_point_id, [])
+        )
+        measurements = load_measurements(db, filters, metric)
         program = reference_program(reference_measurements) or reference_program(measurements)
-        reference_values, _ = split_by_program(reference_measurements, program)
+        reference_values = split_by_program(reference_measurements, program)[0]["value"].to_numpy()
         same, other = split_by_program(measurements, program)
-        reference = descriptive_stats([v for _, v in reference_values])
+        reference = descriptive_stats(reference_values)
         band = (
             Band(lower=reference.mean - 2 * reference.stddev, upper=reference.mean + 2 * reference.stddev)
             if reference.stddev is not None
@@ -178,7 +178,7 @@ def get_process_timeseries(
             low, high = program[:2] if metric == "torque" else program[2:]
             limits = Limits(min=low, max=high)
             config, source = zone_config(
-                metric, program, [v for _, v in reference_values], zone_settings(db).get((screw_point_id, metric))
+                metric, program, reference_values, zone_settings(db).get((screw_point_id, metric))
             )
             zones = ZoneLines(**zone_lines(config, source))
         return ProcessTimeseries(
@@ -188,7 +188,10 @@ def get_process_timeseries(
             limits=limits,
             reference=StatsOut(**vars(reference)),
             band=band,
-            points=[ProcessPoint(period_start=b.period_start, **vars(b.stats)) for b in bucket_stats(same, granularity)],
+            points=[
+                ProcessPoint(period_start=b.period_start, **vars(b.stats))
+                for b in frame_buckets(same["day"], same["value"], granularity)
+            ],
             other_programs=summarize_programs(other),
             zones=zones,
         )
@@ -241,6 +244,7 @@ def get_filters(db: DbSession):
 
 def warm_cache(db) -> None:
     """Pre-compute the default views after an import, so the first requests are fast."""
+    get_dataset(db)  # load the tables for the new data state once (services/dataset.py)
     get_filters(db)
     get_kpi(db, Filters())
     get_kpi_timeseries(db, Filters(), "day")

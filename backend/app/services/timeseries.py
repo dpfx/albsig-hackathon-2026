@@ -5,12 +5,14 @@ not removed automatically. All values are None (undefined, not 0) without data; 
 standard deviation is also None for n < 2 (it divides by n-1).
 """
 
-import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
 
 
 @dataclass
@@ -28,14 +30,16 @@ class Bucket:
 
 
 def descriptive_stats(values: Sequence[float]) -> Stats:
-    n = len(values)
+    """n, mean, median and sample standard deviation (numpy: fast for 100,000 values)."""
+    array = np.asarray(values, dtype=float)
+    n = len(array)
     if n == 0:
         return Stats(n=0, mean=None, median=None, stddev=None)
     return Stats(
         n=n,
-        mean=statistics.mean(values),
-        median=statistics.median(values),
-        stddev=statistics.stdev(values) if n >= 2 else None,
+        mean=float(array.mean()),
+        median=float(np.median(array)),
+        stddev=float(array.std(ddof=1)) if n >= 2 else None,
     )
 
 
@@ -66,6 +70,33 @@ def period_start(timestamp: datetime, granularity: Granularity) -> date:
     """Calendar day, or the Monday of the ISO week."""
     day = timestamp.date()
     return day - timedelta(days=day.weekday()) if granularity == "week" else day
+
+
+def period_starts(days: pd.Series, granularity: Granularity) -> pd.Series:
+    """Like period_start for a whole column of days (datetime64, midnight)."""
+    if granularity == "week":
+        return days - pd.to_timedelta(days.dt.day_of_week, unit="D")
+    return days
+
+
+def frame_buckets(days: pd.Series, values: pd.Series, granularity: Granularity) -> list[Bucket]:
+    """Stats per calendar day or ISO week for a column of values (same result as bucket_stats)."""
+    if len(values) == 0:
+        return []
+    grouped = pd.Series(values.to_numpy(dtype=float), index=period_starts(days, granularity).to_numpy()).groupby(level=0)
+    table = grouped.agg(["count", "mean", "median", "std"])
+    return [
+        Bucket(
+            period_start=start.date(),
+            stats=Stats(
+                n=int(row["count"]),
+                mean=float(row["mean"]),
+                median=float(row["median"]),
+                stddev=None if row["count"] < 2 else float(row["std"]),
+            ),
+        )
+        for start, row in table.iterrows()
+    ]
 
 
 def bucket_stats(points: Iterable[tuple[datetime, float]], granularity: Granularity) -> list[Bucket]:

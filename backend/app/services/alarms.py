@@ -22,8 +22,9 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alarm, ScrewResult
+from app.models import Alarm
 from app.services.analysis import REFERENCE_BATCH, Filters, find_changes, natural_key
+from app.services.dataset import get_dataset
 from app.services.change_detection import ChangeFinding, Onset
 from app.services.notifications import notify_alarms
 
@@ -163,7 +164,8 @@ class EvaluationResult:
 
 def stations_of_screw_points(db: Session) -> dict[str, str]:
     """Station per screw point (constant per screw point in August, TASK.md)."""
-    return dict(db.execute(select(ScrewResult.screw_point_id, ScrewResult.station).distinct()).all())
+    pairs = get_dataset(db).first[["screw_point_id", "station"]].drop_duplicates()
+    return {str(point): str(station) for point, station in pairs.itertuples(index=False)}
 
 
 def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None) -> EvaluationResult:
@@ -234,11 +236,12 @@ def possible_influences(db: Session, screw_point_ids: list[str]) -> list[dict]:
     Per field: station_plc, description (master data), product_variant, fixture_carrier.
     """
     influences = []
+    rows = get_dataset(db).rows
+    rows = rows[rows["screw_point_id"].isin(screw_point_ids).to_numpy()]
+    in_reference = (rows["ingestion_batch"] == REFERENCE_BATCH).to_numpy()
     for name in INFLUENCE_FIELDS:
-        column = getattr(ScrewResult, name)
-        base = select(column).where(ScrewResult.screw_point_id.in_(screw_point_ids)).distinct()
-        reference = set(db.scalars(base.where(ScrewResult.ingestion_batch == REFERENCE_BATCH)))
-        current = set(db.scalars(base.where(ScrewResult.ingestion_batch != REFERENCE_BATCH)))
+        reference = set(rows.loc[in_reference, name].astype(str))
+        current = set(rows.loc[~in_reference, name].astype(str))
         new = sorted(current - reference, key=natural_key)
         if new:
             influences.append({"field": name, "values": new})
