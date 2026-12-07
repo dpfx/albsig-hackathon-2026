@@ -258,9 +258,14 @@ class OnsetOut(BaseModel):
 class FindingOut(BaseModel):
     """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
 
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase", "program_change"]
     group: str = Field(description="Screw point.")
-    metric: Literal["torque", "angle", "rework"]
+    metric: Literal["torque", "angle", "rework", "program"]
+    reference_kind: Literal["reference", "program_start"] = Field(
+        default="reference",
+        description="Compared with the August data of the same program, or (program_start) with the first "
+        "7 production days / 30 measurements of a program that August did not run.",
+    )
     severity: Literal["info", "warning", "critical"] = Field(
         description="From the zones between the limits (torque/angle) or the rework rate. "
         "info = shown only, no alarm."
@@ -271,6 +276,8 @@ class FindingOut(BaseModel):
     params: dict[str, float | int | None] = Field(
         description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
         "spread_increase: ratio, reference_stddev/_n, current_stddev/_n. "
+        "program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, "
+        "share (of the cases since the change), replaces (1 = the old program no longer runs). "
         "rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since "
         "the onset, factor, reason_<code> = reworked cases per reason since the onset."
     )

@@ -21,14 +21,20 @@ from app.services.timeseries import Bucket, Stats
 Severity = Literal["info", "warning", "critical"]
 
 
+FindingKind = Literal["mean_shift", "spread_increase", "rework_increase", "program_change"]
+
+
 @dataclass
 class ChangeFinding:
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: FindingKind
     group: str
     metric: str
     severity: Severity
     params: dict[str, float | int | None] = field(default_factory=dict)
     zone: str | None = None  # torque/angle: zone between the limits (services/zones.py)
+    # What it was compared with: "reference" (the August data of the same program) or
+    # "program_start" (the first days of a program that August did not run).
+    reference_kind: str = "reference"
 
 
 @dataclass

@@ -285,39 +285,29 @@ def find_changes(
     """
     exclude = REFERENCE_BATCH if filters.date_from is None and filters.date_to is None else None
     settings = zone_settings(db)
-    results: list[tuple[ChangeFinding, Onset | None]] = []
+    results: list[tuple[ChangeFinding, Onset]] = []
     for metric in ("torque", "angle"):
         reference_points = by_point(load_measurements(db, reference, metric, batch=REFERENCE_BATCH))
         current_points = by_point(load_measurements(db, filters, metric, exclude_batch=exclude))
         for point, measurements in current_points.items():
             reference_all = reference_points.get(point, measurements.iloc[0:0])
-            program = reference_program(reference_all) or reference_program(measurements)
-            ref_values = split_by_program(reference_all, program)[0]["value"].to_numpy()
-            current = split_by_program(measurements, program)[0]
-            ref = descriptive_stats(ref_values)
-            config, _ = zone_config(metric, program, ref_values, settings.get((point, metric)))
-            days = frame_buckets(current["day"], current["value"], "day")
-            current_days = current["day"].dt.date
-
-            def run_stats(onset: Onset) -> Stats:
-                inside = ((current_days >= onset.started) & (current_days <= onset.detected)).to_numpy()
-                return descriptive_stats(current["value"].to_numpy()[inside])
-
-            zone_direction = lambda median, config=config: zone_of(median, config)[1]  # noqa: E731
-            for onset in episodes(days, level_direction(ref, zone_direction), max_gap=MAX_GAP_DAYS):
-                level = _level_finding(point, metric, ref, run_stats(onset), config)
-                if level:
-                    results.append((level, onset))
-
-            for onset in episodes(days, spread_direction(ref), max_gap=MAX_GAP_DAYS):
-                run = run_stats(onset)
-                spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=run)
-                if spread:
-                    low, high = run.median - 3 * run.stddev, run.median + 3 * run.stddev
-                    worst = max((zone_of(low, config)[0], zone_of(high, config)[0]), key=ZONE_ORDER.index)
-                    spread.severity, spread.zone = SEVERITY_OF_ZONE[worst], worst
-                    spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
-                    results.append((spread, onset))
+            last_day = measurements["day"].max().date()
+            for program, part in measurements.groupby(PROGRAM_COLUMNS):
+                program = tuple(float(x) for x in program)
+                august = split_by_program(reference_all, program)[0]
+                if len(august) >= MIN_REFERENCE_N:
+                    ref_values, current, reference_kind = august["value"].to_numpy(), part, "reference"
+                else:
+                    start, current = split_start_reference(part)
+                    if start is None:
+                        continue  # too few measurements of this program to know its normal state
+                    ref_values, reference_kind = start["value"].to_numpy(), "program_start"
+                config, _ = zone_config(metric, program, ref_values, settings.get((point, metric)))
+                for finding, onset in _measurement_findings(point, metric, ref_values, current, config):
+                    finding.reference_kind = reference_kind
+                    onset.ongoing = onset.ongoing and onset.detected >= last_day  # a replaced program is over
+                    results.append((finding, onset))
+    results.extend(find_program_changes(db, filters, reference, exclude))
     results.extend(find_rework_increases(db, filters, reference, exclude))
     results = [(finding, onset) for finding, onset in results if worth_reporting(finding, onset)]
     order = {"critical": 0, "warning": 1, "info": 2}
@@ -325,6 +315,110 @@ def find_changes(
         results,
         key=lambda r: (not r[1].ongoing, order[r[0].severity], natural_key(r[0].group), r[0].metric, r[1].started),
     )
+
+
+MIN_REFERENCE_N = 30  # a reference needs at least this many measurements (TASK.md question 13)
+START_REFERENCE_DAYS = 7  # start reference of a new program: its first 7 production days ...
+
+
+def split_start_reference(measurements: pd.DataFrame) -> tuple[pd.DataFrame | None, pd.DataFrame]:
+    """(start reference, rest) of a program that the reference period did not have.
+
+    Start reference = the first START_REFERENCE_DAYS production days of the program, extended
+    until it holds MIN_REFERENCE_N measurements (team decision 07.12.). None if there are not
+    enough measurements yet; then the program is not monitored.
+    """
+    if len(measurements) < MIN_REFERENCE_N:
+        return None, measurements.iloc[0:0]
+    ordered = measurements.sort_values("production_timestamp")
+    days = ordered["day"].drop_duplicates()
+    end = max(days.iloc[min(START_REFERENCE_DAYS, len(days)) - 1], ordered["day"].iloc[MIN_REFERENCE_N - 1])
+    inside = (ordered["day"] <= end).to_numpy()
+    return ordered[inside], ordered[~inside]
+
+
+def _measurement_findings(
+    point: str, metric: str, ref_values: np.ndarray, current: pd.DataFrame, config: ZoneConfig
+) -> list[tuple[ChangeFinding, Onset]]:
+    """Level and spread episodes of one screw point, metric and program against its reference."""
+    results = []
+    ref = descriptive_stats(ref_values)
+    days = frame_buckets(current["day"], current["value"], "day")
+    current_days = current["day"].dt.date
+    values = current["value"].to_numpy()
+
+    def run_stats(onset: Onset) -> Stats:
+        inside = ((current_days >= onset.started) & (current_days <= onset.detected)).to_numpy()
+        return descriptive_stats(values[inside])
+
+    def zone_direction(median: float) -> int:
+        return zone_of(median, config)[1]
+
+    for onset in episodes(days, level_direction(ref, zone_direction), max_gap=MAX_GAP_DAYS):
+        level = _level_finding(point, metric, ref, run_stats(onset), config)
+        if level:
+            results.append((level, onset))
+
+    for onset in episodes(days, spread_direction(ref), max_gap=MAX_GAP_DAYS):
+        run = run_stats(onset)
+        spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=run)
+        if spread:
+            low, high = run.median - 3 * run.stddev, run.median + 3 * run.stddev
+            worst = max((zone_of(low, config)[0], zone_of(high, config)[0]), key=ZONE_ORDER.index)
+            spread.severity, spread.zone = SEVERITY_OF_ZONE[worst], worst
+            spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
+            results.append((spread, onset))
+    return results
+
+
+def find_program_changes(
+    db: Session, filters: Filters, reference: Filters, exclude: str | None
+) -> list[tuple[ChangeFinding, Onset]]:
+    """New limit sets (our stand-in for the screw program) per screw point: an event, not a fault.
+
+    Per program that the reference did not run, with at least MIN_REFERENCE_N first attempts:
+    from its first to its latest day. `replaces` = 1 when the reference program (almost) no longer
+    runs after the change (A-FS-7/8 in October), 0 when both run side by side (e.g. limits that
+    belong to certain variants, station 120). Severity info: shown, no alarm.
+    """
+    first = get_dataset(db).first
+    current = by_point(select_rows(first, filters, exclude_batch=exclude))
+    references = by_point(select_rows(first, reference, batch=REFERENCE_BATCH))
+    results = []
+    for point, rows in current.items():
+        reference_rows = references.get(point)
+        old = reference_program(reference_rows) if reference_rows is not None else None
+        if old is None:
+            continue
+        last_day = rows["day"].max()
+        for program, part in rows.groupby(PROGRAM_COLUMNS):
+            program = tuple(float(x) for x in program)
+            if program == old or len(part) < MIN_REFERENCE_N:
+                continue
+            started = part["day"].min()
+            after = rows[(rows["day"] >= started).to_numpy()]
+            old_share = program_mask(after, old).mean()
+            finding = ChangeFinding(
+                kind="program_change",
+                group=point,
+                metric="program",
+                severity="info",
+                params={
+                    **dict(zip(("torque_min", "torque_max", "angle_min", "angle_max"), program, strict=True)),
+                    **dict(zip(("previous_torque_min", "previous_torque_max", "previous_angle_min", "previous_angle_max"), old, strict=True)),
+                    "n": len(part),
+                    "share": len(part) / len(after),
+                    "replaces": int(old_share < 0.05),
+                },
+            )
+            onset = Onset(
+                started=started.date(),
+                detected=part["day"].max().date(),
+                periods=int(part["day"].nunique()),
+                ongoing=bool(part["day"].max() == last_day),
+            )
+            results.append((finding, onset))
+    return results
 
 
 def worth_reporting(finding: ChangeFinding, onset: Onset) -> bool:
