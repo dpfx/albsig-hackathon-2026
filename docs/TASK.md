@@ -1,6 +1,6 @@
 # Aufgabe: gemeinsames Verständnis des Teams
 
-Stand: 27.11.2026, erstellt mit `/kickoff`. Gilt vor der eigenen Lektüre der Dokumente.
+Stand: 27.11.2026, erstellt mit `/kickoff`; ergänzt 07.12. (Analyse bis Welle 6). Gilt vor der eigenen Lektüre der Dokumente.
 Änderungen im Laufe des Tages (Antworten der Organisatoren, Management-Anforderung) hier nachtragen.
 
 Alle Aussagen mit Quelle. **Beobachtung** = aus den Daten gezählt (read-only, nichts importiert),
@@ -179,6 +179,44 @@ Ausgewertet über die API, nach Import in die lokale Datenbank.
 - **W10** Die bisherigen Alarme (Mittelwert/Streuung der OK-Erstversuche) meldeten W9 **nicht**, weil NIO-Erstversuche dort bewusst nicht einfließen. Daraufhin Alarm auf die Nacharbeitsquote ergänzt (Frage 13): Alarm 3, kritisch, Station 120 (A-FS-21, A-FS-22), Beginn 17.09., 12,69 % (99 / 780) seit Beginn gegenüber 2,90 %, Faktor 4,4; Mail verschickt.
 - **W11** Wieder 1 Produkt an Station 120 mit anderem Programm (110–145 Nm, 15.09. 07:01); zusammen mit W4 jetzt 4 Produkte.
 - **W12** An den übrigen Schraubstellen ist die Nacharbeit gleich oder niedriger als im August (z. B. A-FS-7 0,79 %, A-FS-8 2,46 %, A-FS-23/24 0,95 %).
+
+### Analyse bis Welle 6 (Beobachtung und Erkennungsregeln, 07.12., Branch `robin`)
+
+Daten 03.08.–25.11.2026, ausgewertet über die API. Beobachtungen sind gezählt, keine bestätigten
+Ursachen. ✔ = die App findet es automatisch (Befunde bzw. Alarme), ✘ = nur im Chart sichtbar oder nicht erkannt.
+
+- **A1 ✔** Nacharbeitswelle Station 120 (A-FS-21/22) ab 17.09. (Alarm 3). **Werkstückträger 230** hat dort
+  18,7 % Nacharbeit (68 / 363) gegenüber 8,9 % bei allen anderen Trägern im selben Zeitraum.
+- **A2 ✔** WT 230 auch an A-FS-13 auffällig (08.–14.09., eigener Alarm) und an A-FS-21/22 (14.–20.10.).
+- **A3 ✔** Programmwechsel (neuer Grenzwertsatz) an A-FS-7/8 und das Nebenprogramm 110–145 Nm an
+  A-FS-21–24 (vgl. W4). Jedes Programm wird mit eigener Referenz verglichen.
+- **A4 ✔** 14 Produkte mit finalem `plc_status I` bei `torque_status` und `angle_status 01` und 0 Nm / 0°
+  (ab 21.09.; A-FS-7 10×, A-FS-13 3×, A-FS-8 1×; nie im August). Zählen als finale NOK.
+- **A5 ✔** A-FS-23, 24.11., PRODUCT-031397: Erstversuch 155,97 Nm bei Grenzen 85–115 Nm, trotzdem
+  `plc_status I`, Kennungen 00; die Endergebniszeile desselben Versuchs (`attempt_count 1`) sagt 100,2 Nm.
+- **A6 ✔** Streuung Drehwinkel A-FS-8 (vgl. W5); A-FS-9 Drehmoment ab September (Beginn erkannt 23.09.,
+  im Chart eher 16./17.09.); A-FS-23/24 Winkel Sep.–Okt. innerhalb der Toleranz, normal ab 28.10. (Hinweise).
+- **A7 ✔** 2 Produkte am 16.11. mit `attempt_count 0` und `plc_status C` und leerem `station_plc`:
+  beim Import abgewiesen (`missing_value`, Seite Datenstand).
+- **A8 ✘** November: Drehmoment/Winkel an A-FS-9/10/11 und Winkel an A-FS-8 driften langsam
+  (+0,5 bis 0,8 s). Ein Trend-Detektor wurde getestet und verworfen (vereinzelte, doppelte Treffer).
+- **A9 ✘** WT 216 ab 12.11. und WT 229 ab 14.11. nicht mehr im Umlauf; A-FS-9 16.–28.09. mit anderer
+  Messauflösung. Nur Datenfakten, keine Erkennung.
+
+Erkennungsregeln (Team-Entscheidung Robin, 07.12.; Parameter in `backend/app/services/`):
+
+- **Auffälliger Werkstückträger** (`carrier_anomaly`, `carriers.py`): 7-Tage-Fenster, exakter
+  Binomialtest gegen alle anderen Träger derselben Tage und Schraubstelle, p < 1e-6, mindestens
+  4 Nacharbeitsfälle und mindestens 3-fache Quote; kritisch ab 10-fach. Wird zum Alarm wie die anderen.
+- **Auffällige Gruppen** (`conspicuous_groups`): Für einen Nacharbeitsbefund oder Alarm werden Träger
+  und Varianten mit mindestens doppelter Quote gegenüber dem Rest desselben Zeitraums genannt
+  (p < 1e-6, ≥ 4 Fälle, höchstens 5). Ersetzt die Liste „neuer Varianten/Träger“ als Einflussfaktoren.
+- **Programm** = Satz der Grenzwerte; je Tag zählt das häufigste Programm. Jedes Programm hat eine
+  eigene Referenz (August, sonst die ersten 7 Tage des Programms mit ≥ 30 Werten).
+- **Zonen:** Eine Lageverschiebung zählt über die Zonen nur, wenn die neue Zone schlechter ist als die
+  Zone, in der die Referenz selbst liegt.
+- **Plausibilität** (Hinweis, kein Alarm): IO trotz NIO-Kennungen (A4) und IO-Zeile mit Wert außerhalb
+  der eigenen Grenzen bei Kennung 00 (A5); jeweils mit Produkt-IDs zum Prüfen.
 
 ## Abgabe und Ablauf
 
@@ -360,8 +398,9 @@ Grenzwerte:
       Einschränkung: Die möglichen Einflussfaktoren im Alarmdetail beziehen sich auf alle neuen
       Daten, nicht nur auf den Zeitraum ab Beginn.
     - **Mögliche Einflussfaktoren** im Alarmdetail sind nur Fakten aus den Daten, keine Ursachen:
-      Werte von `station_plc`, `description`, `product_variant` und `fixture_carrier` in den neuen
-      Daten, die es in der Referenz nicht gab (vgl. B13). Die Ursache bleibt „nicht bestätigt“.
+      Werte von `station_plc` und `description` in den neuen Daten, die es in der Referenz nicht gab
+      (vgl. B13). Varianten und Träger stehen seit 07.12. als „Auffällige Gruppen“ (Quotenvergleich,
+      siehe „Analyse bis Welle 6“) im Alarmdetail. Die Ursache bleibt „nicht bestätigt“.
 
     Alle Werte sind Parameter in `backend/app/services/change_detection.py` und `kpi.py`, also an
     einer Stelle änderbar. Getestet mit dem Alarmbeispiel A17 aus dem Lernleitfaden (45° → 60°,
