@@ -311,6 +311,7 @@ def find_changes(
     results.extend(find_program_changes(db, filters, reference, exclude))
     results.extend(find_rework_increases(db, filters, reference, exclude))
     results.extend(find_carrier_anomalies(db, filters, exclude))
+    results.extend(find_contradictory_oks(db, filters, exclude))
     results = [(finding, onset) for finding, onset in results if worth_reporting(finding, onset)]
     order = {"critical": 0, "warning": 1, "info": 2}
     return sorted(
@@ -430,8 +431,9 @@ def find_program_changes(
 
 def worth_reporting(finding: ChangeFinding, onset: Onset) -> bool:
     """Ongoing findings always count (a critical one alarms on day 1). A past episode of a single
-    day is a spike that is already over, not an event (real data: one-day rework spikes at A-FS-8)."""
-    return onset.ongoing or onset.periods >= 2
+    day is a spike that is already over, not an event (real data: one-day rework spikes at A-FS-8).
+    A contradictory OK counts once: every such product is worth a look."""
+    return finding.kind == "contradictory_ok" or onset.ongoing or onset.periods >= 2
 
 
 ZONE_ORDER = ["normal", "info", "warning", "critical"]
@@ -479,6 +481,45 @@ def find_carrier_anomalies(db: Session, filters: Filters, exclude: str | None) -
     for finding, onset, reworked in group_episodes(load_cases(db, filters, exclude_batch=exclude)):
         for reason, count in reason_counts(reworked, "rework_reasons").items():
             finding.params[f"reason_{reason}"] = count
+        results.append((finding, onset))
+    return results
+
+
+def find_contradictory_oks(db: Session, filters: Filters, exclude: str | None) -> list[tuple[ChangeFinding, Onset]]:
+    """Final results the controller passed ("I") although torque AND angle flag say NOK (01), per
+    screw point over the whole period (real data from 21.09.: 0 Nm / 0 deg, never in August).
+
+    They already count as final NOK (the values contradict the OK); the finding says where, how
+    often, when and which products, so they can be checked. Severity info: shown, no alarm.
+    Ongoing: the latest one is at most MAX_GAP_DAYS before the latest day of the screw point.
+    """
+    rows = select_rows(get_dataset(db).rows, filters, exclude_batch=exclude)
+    final = rows[(rows["status"] == "00").to_numpy()]
+    contradicts = (
+        (final["plc_status"] == "I") & (final["torque_status"] == "01") & (final["angle_status"] == "01")
+    ).to_numpy()
+    results = []
+    for point, events in final[contradicts].groupby("screw_point_id", observed=True):
+        if events.empty:
+            continue
+        point_final = final[(final["screw_point_id"] == point).to_numpy()]
+        days = events["day"].dt.date
+        zero = (events["torque_actual_nm"] == 0) & (events["angle_actual_deg"] == 0)
+        last_day = point_final["day"].max().date()
+        finding = ChangeFinding(
+            kind="contradictory_ok",
+            group=str(point),
+            metric="measurement",
+            severity="info",
+            params={"events": len(events), "n": len(point_final), "zero_values": int(zero.sum())},
+            product_ids=sorted(events["product_id"].unique().tolist()),
+        )
+        onset = Onset(
+            started=days.min(),
+            detected=days.max(),
+            periods=int(days.nunique()),
+            ongoing=bool((last_day - days.max()).days <= MAX_GAP_DAYS),
+        )
         results.append((finding, onset))
     return results
 

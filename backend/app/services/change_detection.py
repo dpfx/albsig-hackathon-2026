@@ -21,7 +21,9 @@ from app.services.timeseries import Bucket, Stats
 Severity = Literal["info", "warning", "critical"]
 
 
-FindingKind = Literal["mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly"]
+FindingKind = Literal[
+    "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok"
+]
 
 
 @dataclass
@@ -37,6 +39,7 @@ class ChangeFinding:
     reference_kind: str = "reference"
     # Which part of the line it concerns beyond the screw point, e.g. {"fixture_carrier": "230"}.
     context: dict[str, str] = field(default_factory=dict)
+    product_ids: list[str] = field(default_factory=list)  # products to check (contradictory_ok)
 
 
 @dataclass

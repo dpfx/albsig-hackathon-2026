@@ -1032,7 +1032,12 @@ export interface components {
 			 * @enum {string}
 			 */
 			kind:
-				'mean_shift' | 'spread_increase' | 'rework_increase' | 'program_change' | 'carrier_anomaly';
+				| 'mean_shift'
+				| 'spread_increase'
+				| 'rework_increase'
+				| 'program_change'
+				| 'carrier_anomaly'
+				| 'contradictory_ok';
 			/**
 			 * Group
 			 * @description Screw point.
@@ -1042,7 +1047,7 @@ export interface components {
 			 * Metric
 			 * @enum {string}
 			 */
-			metric: 'torque' | 'angle' | 'rework' | 'program';
+			metric: 'torque' | 'angle' | 'rework' | 'program' | 'measurement';
 			/**
 			 * Reference Kind
 			 * @description Compared with the August data of the same program, or (program_start) with the first 7 production days / 30 measurements of a program that August did not run.
@@ -1058,6 +1063,11 @@ export interface components {
 				[key: string]: string;
 			};
 			/**
+			 * Product Ids
+			 * @description Products to check (contradictory_ok).
+			 */
+			product_ids?: string[];
+			/**
 			 * Severity
 			 * @description From the zones between the limits (torque/angle) or the rework rate. info = shown only, no alarm.
 			 * @enum {string}
@@ -1070,7 +1080,7 @@ export interface components {
 			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/**
 			 * Params
-			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, share (of the cases since the change), replaces (1 = the old program no longer runs). rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset. carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, smallest of the episode's windows), window_days, reason_<code>.
+			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, share (of the cases since the change), replaces (1 = the old program no longer runs). rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset. carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, smallest of the episode's windows), window_days, reason_<code>. contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg.
 			 */
 			params: {
 				[key: string]: number | null;

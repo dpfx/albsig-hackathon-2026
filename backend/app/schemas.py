@@ -258,9 +258,11 @@ class OnsetOut(BaseModel):
 class FindingOut(BaseModel):
     """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
 
-    kind: Literal["mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly"]
+    kind: Literal[
+        "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok"
+    ]
     group: str = Field(description="Screw point.")
-    metric: Literal["torque", "angle", "rework", "program"]
+    metric: Literal["torque", "angle", "rework", "program", "measurement"]
     reference_kind: Literal["reference", "program_start"] = Field(
         default="reference",
         description="Compared with the August data of the same program, or (program_start) with the first "
@@ -270,6 +272,7 @@ class FindingOut(BaseModel):
         default_factory=dict,
         description="What it concerns beyond the screw point, e.g. {\"fixture_carrier\": \"230\"} (carrier_anomaly).",
     )
+    product_ids: list[str] = Field(default_factory=list, description="Products to check (contradictory_ok).")
     severity: Literal["info", "warning", "critical"] = Field(
         description="From the zones between the limits (torque/angle) or the rework rate. "
         "info = shown only, no alarm."
@@ -286,7 +289,9 @@ class FindingOut(BaseModel):
         "the onset, factor, reason_<code> = reworked cases per reason since the onset. "
         "carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, "
         "others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, "
-        "smallest of the episode's windows), window_days, reason_<code>."
+        "smallest of the episode's windows), window_days, reason_<code>. "
+        "contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag "
+        "NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg."
     )
     onset: OnsetOut | None = Field(
         description="Current run of deviating days: estimated start and latest day; null if over."
