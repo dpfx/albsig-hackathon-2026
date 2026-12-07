@@ -185,9 +185,13 @@ Ausgewertet über die API, nach Import in die lokale Datenbank.
 Daten 03.08.–25.11.2026, ausgewertet über die API. Beobachtungen sind gezählt, keine bestätigten
 Ursachen. ✔ = die App findet es automatisch (Befunde bzw. Alarme), ✘ = nur im Chart sichtbar oder nicht erkannt.
 
-- **A1 ✔** Nacharbeitswelle Station 120 (A-FS-21/22) ab 17.09. (Alarm 3). **Werkstückträger 230** hat dort
+- **A1 ✔** Nacharbeitswelle Station 120 (A-FS-21/22) 17.09.–28.10., Faktor 3,1 (9,1 % gegen 2,9 %, n = 13.424), kritischer Alarm. **Werkstückträger 230** hat dort
   18,7 % Nacharbeit (68 / 363) gegenüber 8,9 % bei allen anderen Trägern im selben Zeitraum.
-- **A2 ✔** WT 230 auch an A-FS-13 auffällig (08.–14.09., eigener Alarm) und an A-FS-21/22 (14.–20.10.).
+- **A2 ✔** WT 230 auch an A-FS-13 auffällig (08.–14.09., 12 von 36 = 33 % gegen 1,4 %, eigener kritischer
+  Alarm) und an A-FS-21/22 (14.–20.10., Befund im Alarm von A1).
+- **Alarme** (07.12. aus leerer Tabelle neu ausgewertet): genau diese 3 Alarme (A1, A2 an A-FS-13 und
+  Streuung Winkel A-FS-8 01.–10.09.), alle vorbei, also ohne Mail. Die früheren Fehlalarme
+  (09.09. Station 120, Streuung A-FS-7) entstehen mit den heutigen Regeln nicht mehr.
 - **A3 ✔** Programmwechsel (neuer Grenzwertsatz) an A-FS-7/8 und das Nebenprogramm 110–145 Nm an
   A-FS-21–24 (vgl. W4). Jedes Programm wird mit eigener Referenz verglichen.
 - **A4 ✔** 14 Produkte mit finalem `plc_status I` bei `torque_status` und `angle_status 01` und 0 Nm / 0°
