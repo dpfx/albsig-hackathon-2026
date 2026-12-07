@@ -143,7 +143,7 @@
 		<p class="text-caption text-muted">{context}</p>
 	</header>
 
-	<div class="grid items-start gap-3 xl:grid-cols-[2fr_3fr] [&>*]:min-w-0">
+	<div class="grid items-start gap-3 2xl:grid-cols-[2fr_3fr] [&>*]:min-w-0">
 		<div class="flex flex-col gap-3">
 			<!-- Lieferungen -->
 			<section class="border border-line bg-surface" aria-labelledby="batches-title">

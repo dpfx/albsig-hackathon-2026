@@ -242,7 +242,8 @@ function addQuality(ctx: PanelContext) {
 				{
 					color: COLORS.ink,
 					symbol: 'rect',
-					shown
+					shown,
+					maxGap: maxGapOf(input.granularity)
 				}
 			)
 		);
@@ -254,7 +255,13 @@ function addQuality(ctx: PanelContext) {
 				index,
 				right,
 				kpi.map((p) => at(p, pct(p.rework_rate))),
-				{ color: COLORS.brand, width: 2, symbol: 'rect', shown }
+				{
+					color: COLORS.brand,
+					width: 2,
+					symbol: 'rect',
+					shown,
+					maxGap: maxGapOf(input.granularity)
+				}
 			)
 		);
 	ctx.units.fttq = { unit: '%', digits: 2 };
@@ -263,7 +270,7 @@ function addQuality(ctx: PanelContext) {
 	if (ref && v.fttq && ref.fttq != null)
 		ctx.series.push(
 			helperSeries('ref-fttq', index, left, {
-				markLine: refLine(pct(ref.fttq)!, COLORS.ink, formatRate(ref.fttq), 'insideStartTop')
+				markLine: refLine(pct(ref.fttq)!, COLORS.ink, formatRate(ref.fttq), 'insideStartBottom')
 			})
 		);
 	if (ref && v.rework && ref.rework_rate != null)
@@ -304,9 +311,11 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 			from: Math.max(seg.from, input.window[0]),
 			to: Math.min(seg.to, input.window[1])
 		}));
+	// Torque and angle are never negative; mean − 2 s below 0 only says the values are not
+	// normally distributed (a few very high values raise s), so the band stops at 0.
 	const spreadOf = (p: Process['points'][number]) =>
 		p.mean != null && p.stddev != null
-			? [p.mean - 2 * p.stddev, p.mean + 2 * p.stddev]
+			? [Math.max(p.mean - 2 * p.stddev, 0), p.mean + 2 * p.stddev]
 			: [null, null];
 	const values = inWindow(data.points, input.window, (p) => [
 		showMean ? p.mean : null,
@@ -314,7 +323,7 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 		...(showSpread ? spreadOf(p) : [])
 	]);
 	for (const { segment } of segments) {
-		if (showBand && segment.band) values.push(segment.band.lower, segment.band.upper);
+		if (showBand && segment.band) values.push(Math.max(segment.band.lower, 0), segment.band.upper);
 		if (showBand) values.push(segment.reference.mean);
 		if (showLimits) values.push(segment.limits.min, segment.limits.max);
 		if (showZones) values.push(segment.zones.info_low, segment.zones.info_high);
@@ -336,7 +345,13 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				index,
 				y,
 				data.points.map((p) => at(p, p.mean)),
-				{ color: COLORS.brand, width: 2, symbol: 'rect', shown }
+				{
+					color: COLORS.brand,
+					width: 2,
+					symbol: 'rect',
+					shown,
+					maxGap: maxGapOf(input.granularity)
+				}
 			)
 		);
 	if (showMedian)
@@ -347,7 +362,13 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				index,
 				y,
 				data.points.map((p) => at(p, p.median)),
-				{ color: COLORS.ink, dash: true, symbol: 'rect', shown }
+				{
+					color: COLORS.ink,
+					dash: true,
+					symbol: 'rect',
+					shown,
+					maxGap: maxGapOf(input.granularity)
+				}
 			)
 		);
 	if (showSpread) {
@@ -365,7 +386,10 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				type: 'line',
 				xAxisIndex: index,
 				yAxisIndex: y,
-				data: data.points.map((p) => [dayStart(p.period_start), spreadOf(p)[0], p.n]),
+				data: withGaps(
+					data.points.map((p) => [dayStart(p.period_start), spreadOf(p)[0], p.n]),
+					maxGapOf(input.granularity)
+				),
 				lineStyle: { opacity: 0 },
 				...stack
 			},
@@ -375,12 +399,18 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				type: 'line',
 				xAxisIndex: index,
 				yAxisIndex: y,
-				data: data.points.map((p) => [
-					dayStart(p.period_start),
-					p.stddev == null ? null : 4 * p.stddev,
-					p.n,
-					p.stddev
-				]),
+				data: withGaps(
+					data.points.map((p) => {
+						const [low, high] = spreadOf(p);
+						return [
+							dayStart(p.period_start),
+							low == null || high == null ? null : high - low,
+							p.n,
+							p.stddev
+						];
+					}),
+					maxGapOf(input.granularity)
+				),
 				lineStyle: { opacity: 0 },
 				areaStyle: { color: hexAlpha(COLORS.brand, 0.22) },
 				itemStyle: { color: COLORS.brand },
@@ -410,7 +440,8 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 					itemStyle: { color: 'rgba(106, 120, 132, 0.14)' },
 					data: segments
 						.filter(({ segment }) => segment.band)
-						.map((seg) => area(seg, seg.segment.band!.lower, seg.segment.band!.upper))
+						// Like the daily band: below 0 only means skewed values (A-FS-7 August: −6,97°).
+						.map((seg) => area(seg, Math.max(seg.segment.band!.lower, 0), seg.segment.band!.upper))
 				},
 				markLine: {
 					silent: true,
@@ -539,7 +570,8 @@ function addVolume(ctx: PanelContext) {
 					width: 2,
 					dash: true,
 					symbol: 'triangle',
-					shown: countInWindow(kpi, input.window)
+					shown: countInWindow(kpi, input.window),
+					maxGap: maxGapOf(input.granularity)
 				}
 			)
 		);
@@ -703,6 +735,11 @@ function alarmArea(
 			: COLORS.warning;
 	const state = resolved ? statusTexts.resolved() : severityTexts[finding.severity]();
 	const symbol = severitySymbol({ severity: finding.severity, status: alarm.status });
+	// A carrier finding inside an alarm says which carrier (alarm 9: WT 230 on 14.–20.10.).
+	const carrier = finding.context?.fixture_carrier;
+	const what = [where, carrier && m.compare_carrier({ value: carrier })]
+		.filter(Boolean)
+		.join(' · ');
 	return [
 		{
 			name: `${ALARM_PREFIX}${alarm.id}:${i}`,
@@ -715,7 +752,7 @@ function alarmArea(
 			label: {
 				show: true,
 				position: 'insideTopLeft',
-				formatter: `${symbol} #${alarm.id} ${state}${where ? ` · ${where}` : ''}`,
+				formatter: `${symbol} #${alarm.id} ${state}${what ? ` · ${what}` : ''}`,
 				color: color === COLORS.warning ? COLORS.ink : '#FFFFFF',
 				backgroundColor: color,
 				padding: [2, 4],
@@ -794,6 +831,7 @@ function lineSeries(
 		dash?: boolean;
 		symbol: 'rect' | 'triangle';
 		shown: number;
+		maxGap: number;
 	}
 ): Obj {
 	return {
@@ -802,7 +840,7 @@ function lineSeries(
 		type: 'line',
 		xAxisIndex,
 		yAxisIndex,
-		data,
+		data: withGaps(data, style.maxGap),
 		connectNulls: false,
 		symbol: style.symbol,
 		symbolSize: style.symbol === 'triangle' ? 7 : 5,
@@ -816,6 +854,25 @@ function lineSeries(
 		itemStyle: { color: style.color },
 		emphasis: { disabled: true }
 	};
+}
+
+/** Longest distance between two points that a line still connects: in the day view Saturday →
+ * Monday (no production on Sundays), in the week view one week. */
+function maxGapOf(granularity: 'day' | 'week'): number {
+	return (granularity === 'week' ? 7 : 2) * DAY_MS;
+}
+
+/** Breaks a line where no data exists (real data: A-FS-8 has none on 02.–03.09. and 05.–07.09.):
+ * a straight line across those days would suggest values that were never measured. */
+function withGaps(rows: (number | null)[][], maxGap: number): (number | null)[][] {
+	const result: (number | null)[][] = [];
+	rows.forEach((row, i) => {
+		const previous = rows[i - 1];
+		if (previous && (row[0] as number) - (previous[0] as number) > maxGap)
+			result.push([((row[0] as number) + (previous[0] as number)) / 2, null]);
+		result.push(row);
+	});
+	return result;
 }
 
 interface SegmentSpan {

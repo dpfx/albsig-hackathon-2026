@@ -107,7 +107,7 @@
 </script>
 
 <div
-	class="flex items-center gap-3 border-b border-line bg-surface-2 px-3 py-1.5"
+	class="flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5"
 	role="group"
 	aria-label={m.filter_label()}
 >
@@ -125,7 +125,7 @@
 		{/each}
 	</div>
 	<select
-		class="control w-36 shrink-0"
+		class="control w-32 shrink-0"
 		aria-label={m.filter_delivery()}
 		value=""
 		onchange={(e) => {
@@ -182,7 +182,7 @@
 	<span class="h-6 w-px bg-line" aria-hidden="true"></span>
 
 	<select
-		class={['control max-w-56 min-w-28 flex-1 basis-0', screwPoint && 'border-ink font-semibold']}
+		class={['control max-w-56 min-w-28 flex-1 basis-0', screwPoint && 'border-ink']}
 		aria-label={m.filter_screw_point()}
 		bind:value={screwPoint}
 	>
@@ -197,7 +197,7 @@
 	</select>
 
 	<select
-		class={['control max-w-56 min-w-28 flex-1 basis-0', variant && 'border-ink font-semibold']}
+		class={['control max-w-56 min-w-28 flex-1 basis-0', variant && 'border-ink']}
 		aria-label={m.filter_variant()}
 		bind:value={variant}
 	>
@@ -210,7 +210,7 @@
 	</select>
 
 	<select
-		class={['control max-w-56 min-w-28 flex-1 basis-0', carrier && 'border-ink font-semibold']}
+		class={['control max-w-56 min-w-28 flex-1 basis-0', carrier && 'border-ink']}
 		aria-label={m.filter_carrier()}
 		bind:value={carrier}
 	>
