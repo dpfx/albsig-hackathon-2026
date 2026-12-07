@@ -5,10 +5,12 @@
 	import AlarmList from '#lib/components/AlarmList.svelte';
 	import Chart from '#lib/components/Chart.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
+	import FindingList from '#lib/components/FindingList.svelte';
 	import GroupTable from '#lib/components/GroupTable.svelte';
 	import KpiStrip from '#lib/components/KpiStrip.svelte';
 	import Legend from '#lib/components/Legend.svelte';
 	import { errorMessage } from '#lib/errors.ts';
+	import { type FindingOut, findingKey } from '#lib/findings.ts';
 	import { DAY_MS, dayStart, toIsoDay } from '#lib/format.ts';
 	import {
 		ALARM_PREFIX,
@@ -48,6 +50,9 @@
 	let range = $state.raw<[number, number] | null>(null);
 	let visible = $state(defaultVisibility());
 	let selectedAlarmId = $state<number | null>(null);
+	/** Right panel: the alarms or all findings (incl. info that never becomes an alarm). */
+	let sidebarTab = $state<'alarms' | 'findings'>('alarms');
+	let selectedFindingKey = $state<string | null>(null);
 	let chartHeight = $state(0);
 
 	function extentOf(filters: Schemas['FilterOptions'] | null): [number, number] | null {
@@ -244,12 +249,40 @@
 	 */
 	function focusAlarm(alarm: Alarm, finding: Finding = findingsOf(alarm)[0]) {
 		selectedAlarmId = alarm.id;
+		sidebarTab = 'alarms';
 		const points = finding.screw_point_ids;
 		if (points.length && !(screwPoint && points.includes(screwPoint))) screwPoint = points[0];
+		// A conspicuous carrier: show only its cases, so its rework stands out in the chart.
+		carrier = finding.context?.fixture_carrier ?? null;
 		visible.alarms = true;
 		if (finding.metric === 'rework') visible.rework = true;
 		else visible[`${finding.metric}_mean`] = true;
 		showInChart(finding);
+	}
+
+	/**
+	 * Show a finding of the findings list: its screw point (and carrier), its values switched on,
+	 * zoomed to its period. Program changes show the limits, contradictory OKs the final NOK rate.
+	 */
+	const sidebarTabs = $derived([
+		{ tab: 'alarms' as const, label: m.sidebar_tab_alarms({ count: alarms.length }) },
+		{
+			tab: 'findings' as const,
+			label: m.sidebar_tab_findings({ count: findings.value?.length ?? 0 })
+		}
+	]);
+
+	function focusFinding(finding: FindingOut) {
+		selectedFindingKey = findingKey(finding);
+		screwPoint = finding.group;
+		carrier = finding.context?.fixture_carrier ?? null;
+		visible.findings = true;
+		if (finding.metric === 'rework') visible.rework = true;
+		else if (finding.metric === 'measurement') visible.nok = true;
+		else if (finding.metric === 'program') visible.torque_limits = visible.angle_limits = true;
+		else visible[`${finding.metric}_mean`] = true;
+		if (finding.onset)
+			showInChart({ onset_started: finding.onset.started, onset_detected: finding.onset.detected });
 	}
 
 	function showInChart(period: Pick<Finding, 'onset_started' | 'onset_detected'>) {
@@ -417,13 +450,33 @@
 			class="sticky top-3 flex max-h-[calc(100dvh-4.25rem)] w-80 shrink-0 flex-col self-start border border-line bg-surface"
 			aria-labelledby="alarms-title"
 		>
-			<h2
-				id="alarms-title"
-				class="flex h-8 shrink-0 items-center bg-brand px-3 text-table font-semibold text-ink"
-			>
-				{m.alarms_title()}
-			</h2>
-			{#if selectedAlarmId !== null}
+			<h2 id="alarms-title" class="sr-only">{m.alarms_title()}</h2>
+			<div class="flex h-8 shrink-0 bg-brand text-table font-semibold text-ink" role="tablist">
+				{#each sidebarTabs as item (item.tab)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={sidebarTab === item.tab}
+						class={[
+							'flex-1 border-b-2 px-3',
+							sidebarTab === item.tab ? 'border-ink' : 'border-transparent font-normal'
+						]}
+						onclick={() => {
+							sidebarTab = item.tab;
+							selectedAlarmId = null;
+						}}
+					>
+						{item.label}
+					</button>
+				{/each}
+			</div>
+			{#if sidebarTab === 'findings'}
+				<FindingList
+					findings={findings.value ?? []}
+					selectedKey={selectedFindingKey}
+					onselect={focusFinding}
+				/>
+			{:else if selectedAlarmId !== null}
 				{#if alarmDetail.value && alarmDetail.value.id === selectedAlarmId}
 					<AlarmDetail
 						alarm={alarmDetail.value}
