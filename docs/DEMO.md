@@ -1,5 +1,7 @@
 # Demo-Ablauf (Präsentation 09.12.)
 
+Folien vorab: `docs/Praesentation_Techstack.pptx` (Aufbau und Techstack je Rolle A–D).
+
 Ziel: in etwa 8 Minuten zeigen, dass die App Probleme **findet**, **begründet** (mit n, Zeitraum,
 Referenz) und **ehrlich** bleibt (Beobachtung ≠ Ursache). Details zu Zahlen und Regeln: `docs/TASK.md`,
 Abschnitt „Analyse bis Welle 6“.
@@ -43,5 +45,9 @@ Abschnitt „Analyse bis Welle 6“.
   strengen Schwelle bleiben Zufallstreffer aus; geprüft an den echten Daten.
 - **Warum nicht Rohzahlen?** Träger laufen unterschiedlich oft. Verglichen werden Quoten gegen den
   Rest desselben Zeitraums.
+- **Warum ist die Drehmoment-Linie so gerade?** Sie ist echt flach: A-FS-8 streut um s = 0,03 Nm,
+  A-FS-21 um 0,15 Nm, die Achse zeigt aber die Grenzen (z. B. 85–115 Nm). In der Legende „Grenzen“,
+  „Zonen“ und „Ref. ±2 s“ ausschalten, dann zoomt die Achse auf die Werte. Tage ohne Produktion sind
+  Lücken in der Linie, keine Verbindung.
 - **Was ist die Referenz?** August je Schraubstelle und Programm; für ein neues Programm die ersten
   7 Tage mit mindestens 30 Werten.
