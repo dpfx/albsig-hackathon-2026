@@ -106,6 +106,7 @@
 	"chart_panel_torque": "Drehmoment",
 	"chart_panel_volume_day": "Schraubfälle und finale NOK je Tag",
 	"chart_panel_volume_week": "Schraubfälle und finale NOK je Woche",
+	"chart_program_start_stats": "Startreferenz neues Programm Ø {mean} {unit} · s {s} · n {n}",
 	"chart_reference_stats": "Referenz Ø {mean} {unit} · s {s} · n {n}",
 	"chart_reference_value": "Ref. {value}",
 	"chart_retry": "Erneut laden",

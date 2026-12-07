@@ -233,9 +233,10 @@ export interface paths {
 		 * Get Process Timeseries
 		 * @description Torque or angle of one screw point per day/week, with limits and the August reference band.
 		 *
-		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11),
-		 *     and only measurements with the reference program (same limits as in August). Measurements
-		 *     with other limits are listed in `other_programs` instead (Lernleitfaden 05: same program).
+		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
+		 *     Per day only the program that ran most that day is drawn (Lernleitfaden 05: same program);
+		 *     `segments` gives each program run its own limits, zones and reference band. limits/band/zones
+		 *     on the top level belong to the reference program (August).
 		 */
 		get: operations['get_process_timeseries_api_process_timeseries_get'];
 		put?: never;
@@ -1372,15 +1373,57 @@ export interface components {
 			reference: components['schemas']['StatsOut'];
 			/** @description Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s. */
 			band: components['schemas']['Band'] | null;
-			/** Points */
+			/**
+			 * Points
+			 * @description Per period the measurements of the program that ran most that day (see segments).
+			 */
 			points: components['schemas']['ProcessPoint'][];
 			/**
+			 * Segments
+			 * @description Program runs in time order, each with its own limits, zones and reference band (a program change, e.g. A-FS-7/8 on 06./07.10., starts a new segment).
+			 */
+			segments?: components['schemas']['ProgramSegmentOut'][];
+			/**
+			 * Hidden N
+			 * @description Measurements not drawn: on their day another program ran more often.
+			 * @default 0
+			 */
+			hidden_n: number;
+			/**
 			 * Other Programs
-			 * @description Measurements with other limits (another screw program), left out of points.
+			 * @description Measurements with limits other than the reference program (another screw program).
 			 */
 			other_programs: components['schemas']['OtherProgram'][];
 			/** @description Zone lines for the chart; null without limits. */
 			zones: components['schemas']['ZoneLines'] | null;
+		};
+		/**
+		 * ProgramSegmentOut
+		 * @description Days in a row on which one screw program (limit set) ran most.
+		 */
+		ProgramSegmentOut: {
+			/**
+			 * Period From
+			 * Format: date
+			 */
+			period_from: string;
+			/**
+			 * Period To
+			 * Format: date
+			 */
+			period_to: string;
+			limits: components['schemas']['Limits'];
+			/** @description Reference of this program (see reference_kind). */
+			reference: components['schemas']['StatsOut'];
+			/**
+			 * Reference Kind
+			 * @description August data of the same program, or the program's first 7 production days / 30 values.
+			 * @enum {string}
+			 */
+			reference_kind: 'reference' | 'program_start';
+			/** @description Reference mean ± 2 s of this program; null without s. */
+			band: components['schemas']['Band'] | null;
+			zones: components['schemas']['ZoneLines'];
 		};
 		/**
 		 * RejectedRowOut

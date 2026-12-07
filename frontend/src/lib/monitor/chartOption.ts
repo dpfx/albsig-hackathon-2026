@@ -36,6 +36,7 @@ import { COLORS, type PanelKey, type Visibility } from './series.ts';
 type KpiPoint = Schemas['KpiPoint'];
 type KpiValues = Schemas['KpiValues'];
 type Process = Schemas['ProcessTimeseries'];
+type Segment = Schemas['ProgramSegmentOut'];
 type Obj = Record<string, unknown>;
 
 export interface ChartInput {
@@ -289,14 +290,26 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 	const showZones = v[`${metric}_zones`];
 	const y = ctx.yAxes.length;
 
+	// Every program run has its own limits, zones and reference (backend: segments); after a
+	// program change (A-FS-7/8 on 07.10.) the lines continue with the new program's values.
+	// Cut to the visible window: ECharts drops a marked line with an end outside the axis range.
+	const segments = segmentsOf(data, input.extent)
+		.filter((seg) => seg.to >= input.window[0] && seg.from <= input.window[1])
+		.map((seg) => ({
+			...seg,
+			from: Math.max(seg.from, input.window[0]),
+			to: Math.min(seg.to, input.window[1])
+		}));
 	const values = inWindow(data.points, input.window, (p) => [
 		showMean ? p.mean : null,
 		showMedian ? p.median : null
 	]);
-	if (showBand && data.band) values.push(data.band.lower, data.band.upper);
-	if (showBand) values.push(data.reference.mean);
-	if (showLimits && data.limits) values.push(data.limits.min, data.limits.max);
-	if (showZones && data.zones) values.push(data.zones.info_low, data.zones.info_high);
+	for (const { segment } of segments) {
+		if (showBand && segment.band) values.push(segment.band.lower, segment.band.upper);
+		if (showBand) values.push(segment.reference.mean);
+		if (showLimits) values.push(segment.limits.min, segment.limits.max);
+		if (showZones) values.push(segment.zones.info_low, segment.zones.info_high);
+	}
 	const name = metric === 'torque' ? m.chart_axis_torque() : m.chart_axis_angle();
 	ctx.yAxes.push(valueAxis(index, name, niceBounds(values), 'left', true));
 
@@ -331,32 +344,53 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 	ctx.units[`${metric}-mean`] = { unit: data.unit, digits: 2 };
 	ctx.units[`${metric}-median`] = { unit: data.unit, digits: 2 };
 
-	if (showBand && data.band) {
-		const reference = data.reference.mean;
+	const area = (seg: SegmentSpan, low: number, high: number, color?: string) => [
+		{ xAxis: seg.from, yAxis: low, ...(color ? { itemStyle: { color } } : {}) },
+		{ xAxis: seg.to, yAxis: high }
+	];
+	const line = (seg: SegmentSpan, value: number, label: Obj) => [
+		{ xAxis: seg.from, yAxis: value, label },
+		{ xAxis: seg.to, yAxis: value }
+	];
+
+	if (showBand) {
+		const color = COLORS.muted;
 		ctx.series.push(
 			helperSeries(`${metric}-band`, index, y, {
 				markArea: {
 					silent: true,
 					itemStyle: { color: 'rgba(106, 120, 132, 0.14)' },
-					data: [[{ yAxis: data.band.lower }, { yAxis: data.band.upper }]]
+					data: segments
+						.filter(({ segment }) => segment.band)
+						.map((seg) => area(seg, seg.segment.band!.lower, seg.segment.band!.upper))
 				},
-				markLine:
-					reference == null
-						? undefined
-						: refLine(
-								reference,
-								COLORS.muted,
-								`${formatNumber(reference)} ${data.unit}`,
-								'insideStartTop'
-							)
+				markLine: {
+					silent: true,
+					symbol: 'none',
+					lineStyle: { type: [3, 3], width: 1, color },
+					data: segments
+						.filter(({ segment }) => segment.reference.mean != null)
+						.map((seg) =>
+							line(seg, seg.segment.reference.mean!, {
+								position: 'insideStartTop',
+								fontSize: 11,
+								color,
+								formatter: m.chart_reference_value({
+									value: `${formatNumber(seg.segment.reference.mean)} ${data.unit}`
+								})
+							})
+						)
+				}
 			})
 		);
 	}
 
-	if (showLimits && data.limits) {
-		const limitLine = (value: number, label: string, position: string) => ({
-			yAxis: value,
-			label: { formatter: `${label} ${formatNumber(value, 1)} ${data.unit}`, position }
+	if (showLimits) {
+		const label = (text: string, value: number, position: string) => ({
+			position,
+			color: COLORS.ink,
+			fontSize: 11,
+			formatter: `${text} ${formatNumber(value, 1)} ${data.unit}`
 		});
 		ctx.series.push(
 			helperSeries(`${metric}-limits`, index, y, {
@@ -364,37 +398,42 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 					silent: true,
 					symbol: 'none',
 					lineStyle: { color: COLORS.ink, type: [6, 3], width: 1 },
-					label: { color: COLORS.ink, fontSize: 11 },
-					data: [
-						limitLine(data.limits.min, m.chart_limit_min(), 'insideEndBottom'),
-						limitLine(data.limits.max, m.chart_limit_max(), 'insideEndTop')
-					]
+					data: segments.flatMap((seg) => [
+						line(
+							seg,
+							seg.segment.limits.min,
+							label(m.chart_limit_min(), seg.segment.limits.min, 'insideEndBottom')
+						),
+						line(
+							seg,
+							seg.segment.limits.max,
+							label(m.chart_limit_max(), seg.segment.limits.max, 'insideEndTop')
+						)
+					])
 				}
 			})
 		);
 	}
 
-	if (showZones && data.zones) {
+	if (showZones) {
 		// Zones between the limits (backend: app/services/zones.py): from the centre, info from
 		// info_pct and warning from warning_pct of the way to the limit; beyond the limit critical.
 		// Drawn in the status colours they stand for (info blue, warning yellow), very light.
-		const z = data.zones;
-		const band = (from: number, to: number, color: string) => [
-			{ yAxis: from, itemStyle: { color } },
-			{ yAxis: to }
-		];
 		const info = 'rgba(0, 99, 176, 0.07)';
 		const warning = 'rgba(255, 206, 10, 0.16)';
 		ctx.series.push(
 			helperSeries(`${metric}-zones`, index, y, {
 				markArea: {
 					silent: true,
-					data: [
-						band(z.limit_low, z.warning_low, warning),
-						band(z.warning_low, z.info_low, info),
-						band(z.info_high, z.warning_high, info),
-						band(z.warning_high, z.limit_high, warning)
-					]
+					data: segments.flatMap((seg) => {
+						const z = seg.segment.zones;
+						return [
+							area(seg, z.limit_low, z.warning_low, warning),
+							area(seg, z.warning_low, z.info_low, info),
+							area(seg, z.info_high, z.warning_high, info),
+							area(seg, z.warning_high, z.limit_high, warning)
+						];
+					})
 				}
 			})
 		);
@@ -712,6 +751,32 @@ function lineSeries(
 	};
 }
 
+interface SegmentSpan {
+	segment: Segment;
+	from: number;
+	to: number;
+}
+
+/** The program runs of a process series as time spans (ms); each one reaches to the start of
+ * the next, the last one to the end of the axis. */
+function segmentsOf(data: Process, extent: [number, number]): SegmentSpan[] {
+	const segments = data.segments ?? [];
+	return segments.map((segment, i) => ({
+		segment,
+		from: dayStart(segment.period_from),
+		to:
+			i === segments.length - 1
+				? Math.max(extent[1], dayStart(segment.period_to) + DAY_MS)
+				: dayStart(segments[i + 1].period_from)
+	}));
+}
+
+/** The program run at time t (the latest one that started before t). */
+function segmentAt(data: Process, extent: [number, number], t: number): Segment | undefined {
+	const spans = segmentsOf(data, extent);
+	return (spans.findLast((span) => span.from <= t) ?? spans[0])?.segment;
+}
+
 /** A series without data that only carries marked lines/areas (reference, limits, alarms). */
 function helperSeries(id: string, xAxisIndex: number, yAxisIndex: number, extra: Obj): Obj {
 	return { id, type: 'line', xAxisIndex, yAxisIndex, data: [], symbol: 'none', ...extra };
@@ -744,15 +809,19 @@ function panelTitle(panel: PanelKey, input: ChartInput, gridTop: number): Obj {
 	} else {
 		const data = (panel === 'torque' ? input.torque : input.angle)!;
 		title = panel === 'torque' ? m.chart_panel_torque() : m.chart_panel_angle();
-		const ref = data.reference;
-		detail = `${scope} · ${m.chart_reference_stats({
+		const current = segmentAt(data, input.extent, input.window[1]);
+		const ref = current?.reference ?? data.reference;
+		const stats =
+			current?.reference_kind === 'program_start'
+				? m.chart_program_start_stats
+				: m.chart_reference_stats;
+		detail = `${scope} · ${stats({
 			mean: formatNumber(ref.mean),
 			s: formatNumber(ref.stddev),
 			unit: data.unit,
 			n: formatInt(ref.n)
 		})}`;
-		const other = data.other_programs.reduce((sum, p) => sum + p.n, 0);
-		if (other > 0) detail += ` · ${m.chart_other_programs({ n: formatInt(other) })}`;
+		if (data.hidden_n) detail += ` · ${m.chart_other_programs({ n: formatInt(data.hidden_n) })}`;
 	}
 	return {
 		type: 'text',

@@ -23,6 +23,7 @@ from app.schemas import (
     OnsetOut,
     ProcessPoint,
     ProcessTimeseries,
+    ProgramSegmentOut,
     StatsOut,
     ZoneLines,
 )
@@ -40,6 +41,7 @@ from app.services.analysis import (
     kpis_of,
     load_cases,
     load_measurements,
+    program_segments,
     reason_counts,
     reference_filters,
     reference_program,
@@ -153,9 +155,10 @@ def get_process_timeseries(
 ):
     """Torque or angle of one screw point per day/week, with limits and the August reference band.
 
-    Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11),
-    and only measurements with the reference program (same limits as in August). Measurements
-    with other limits are listed in `other_programs` instead (Lernleitfaden 05: same program).
+    Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
+    Per day only the program that ran most that day is drawn (Lernleitfaden 05: same program);
+    `segments` gives each program run its own limits, zones and reference band. limits/band/zones
+    on the top level belong to the reference program (August).
     """
     filters.screw_point_id = screw_point_id
 
@@ -166,7 +169,9 @@ def get_process_timeseries(
         measurements = load_measurements(db, filters, metric)
         program = reference_program(reference_measurements) or reference_program(measurements)
         reference_values = split_by_program(reference_measurements, program)[0]["value"].to_numpy()
-        same, other = split_by_program(measurements, program)
+        other = split_by_program(measurements, program)[1]
+        setting = zone_settings(db).get((screw_point_id, metric))
+        shown, segments = program_segments(measurements, reference_measurements, metric, setting)
         reference = descriptive_stats(reference_values)
         band = (
             Band(lower=reference.mean - 2 * reference.stddev, upper=reference.mean + 2 * reference.stddev)
@@ -177,9 +182,7 @@ def get_process_timeseries(
         if program:
             low, high = program[:2] if metric == "torque" else program[2:]
             limits = Limits(min=low, max=high)
-            config, source = zone_config(
-                metric, program, reference_values, zone_settings(db).get((screw_point_id, metric))
-            )
+            config, source = zone_config(metric, program, reference_values, setting)
             zones = ZoneLines(**zone_lines(config, source))
         return ProcessTimeseries(
             screw_point_id=screw_point_id,
@@ -190,8 +193,10 @@ def get_process_timeseries(
             band=band,
             points=[
                 ProcessPoint(period_start=b.period_start, **vars(b.stats))
-                for b in frame_buckets(same["day"], same["value"], granularity)
+                for b in frame_buckets(shown["day"], shown["value"], granularity)
             ],
+            segments=[_segment_out(s, metric) for s in segments],
+            hidden_n=len(measurements) - len(shown),
             other_programs=summarize_programs(other),
             zones=zones,
         )
@@ -200,6 +205,20 @@ def get_process_timeseries(
         filters, metric=metric, granularity=granularity, reference_from=reference_from, reference_to=reference_to
     )
     return cached(db, "/api/process/timeseries", params, compute)
+
+
+def _segment_out(segment, metric: Metric) -> ProgramSegmentOut:
+    low, high = segment.program[:2] if metric == "torque" else segment.program[2:]
+    ref = segment.reference
+    return ProgramSegmentOut(
+        period_from=segment.period_from,
+        period_to=segment.period_to,
+        limits=Limits(min=low, max=high),
+        reference=StatsOut(**vars(ref)),
+        reference_kind=segment.reference_kind,
+        band=Band(lower=ref.mean - 2 * ref.stddev, upper=ref.mean + 2 * ref.stddev) if ref.stddev else None,
+        zones=ZoneLines(**zone_lines(segment.zones, segment.zone_source)),
+    )
 
 
 @router.get("/findings", response_model=list[FindingOut])

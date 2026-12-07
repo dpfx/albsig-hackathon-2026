@@ -340,6 +340,58 @@ def split_start_reference(measurements: pd.DataFrame) -> tuple[pd.DataFrame | No
     return ordered[inside], ordered[~inside]
 
 
+@dataclass
+class ProgramSegment:
+    """Days in a row on which one program ran most: its limits, zones and reference."""
+
+    period_from: date
+    period_to: date
+    program: Program
+    reference: Stats
+    reference_kind: str  # "reference" (August, same program) or "program_start"
+    zones: ZoneConfig
+    zone_source: str
+
+
+def program_segments(
+    measurements: pd.DataFrame, reference_measurements: pd.DataFrame, metric: Metric, setting: ZoneSetting | None
+) -> tuple[pd.DataFrame, list[ProgramSegment]]:
+    """(measurements of the program that ran most each day, segments of days with the same program).
+
+    So the chart of a screw point continues after a program change (A-FS-7/8 on 06./07.10.) with
+    the new limits and the new program's own reference, while a program that only runs on a few
+    products beside the main one (station 120) does not interrupt the line.
+    """
+    if measurements.empty:
+        return measurements, []
+    counts = measurements.groupby(["day", *PROGRAM_COLUMNS], observed=True).size().reset_index(name="count")
+    main = counts.sort_values(["day", "count"], ascending=[True, False]).drop_duplicates("day")
+    shown = measurements.merge(main[["day", *PROGRAM_COLUMNS]], on=["day", *PROGRAM_COLUMNS])
+
+    segments: list[ProgramSegment] = []
+    programs = [tuple(float(x) for x in row) for row in main[PROGRAM_COLUMNS].itertuples(index=False)]
+    days = [d.date() for d in main["day"]]
+    start = 0
+    for i in range(1, len(days) + 1):
+        if i < len(days) and programs[i] == programs[start]:
+            continue
+        program = programs[start]
+        august = split_by_program(reference_measurements, program)[0]
+        if len(august) >= MIN_REFERENCE_N:
+            values, kind = august["value"].to_numpy(), "reference"
+        else:
+            all_of_program = split_by_program(measurements, program)[0]
+            start_reference, _ = split_start_reference(all_of_program)
+            values = (start_reference if start_reference is not None else all_of_program)["value"].to_numpy()
+            kind = "program_start"
+        config, source = zone_config(metric, program, values, setting)
+        segments.append(
+            ProgramSegment(days[start], days[i - 1], program, descriptive_stats(values), kind, config, source)
+        )
+        start = i
+    return shown, segments
+
+
 def _measurement_findings(
     point: str, metric: str, ref_values: np.ndarray, current: pd.DataFrame, config: ZoneConfig
 ) -> list[tuple[ChangeFinding, Onset]]:

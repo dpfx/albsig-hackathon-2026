@@ -79,3 +79,38 @@ def test_a_program_with_too_few_measurements_is_no_program_change(client, db):
     add_new_program(db, 1, lambda d: 11.88, per_day=5)
 
     assert client.get("/api/findings").json() == []
+
+
+def test_the_process_timeseries_continues_with_the_new_program_and_its_own_limits(client, db):
+    # Before, the chart of A-FS-7/8 ended on 06.10.: only the August program was drawn.
+    add_august(db)  # 03.-05.08., 30 values, old limits
+    add_new_program(db, 7, lambda d: 11.88)  # 01.-07.09., 42 values, new limits
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "torque"}).json()
+
+    assert [p["period_start"] for p in body["points"]][-1] == "2026-09-07"
+    assert sum(p["n"] for p in body["points"]) == 72
+    assert body["hidden_n"] == 0  # both programs are drawn, each on its own days
+    old, new = body["segments"]
+    assert (old["period_from"], old["period_to"], old["limits"]) == ("2026-08-03", "2026-08-05", {"min": 10.2, "max": 13.8})
+    assert (old["reference_kind"], old["reference"]["n"]) == ("reference", 30)
+    assert (new["period_from"], new["period_to"], new["limits"]) == ("2026-09-01", "2026-09-07", {"min": 10.0, "max": 13.5})
+    # No August data for the new program: its first 7 production days are its reference.
+    assert (new["reference_kind"], new["reference"]["n"]) == ("program_start", 42)
+    assert new["reference"]["mean"] == pytest.approx(11.88)
+    assert new["zones"]["limit_low"] == 10.0
+
+
+def test_a_day_shows_the_program_that_ran_most_that_day(client, db):
+    # Station 120: a few products with another program run side by side; the line stays on the
+    # main program.
+    add_august(db)
+    add_new_program(db, 1, lambda d: 11.88, per_day=2)  # 2 values of the new program on 01.09.
+    for i in range(5):
+        add_case(db, product_id=f"M{i}", timestamp=datetime(2026, 9, 1, 9, i), torque=12.07, batch="wave_5")
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "torque"}).json()
+
+    assert (body["points"][-1]["n"], body["points"][-1]["mean"]) == (5, pytest.approx(12.07))
+    assert body["hidden_n"] == 2  # the 2 values of the other program on 01.09.
+    assert len(body["segments"]) == 1

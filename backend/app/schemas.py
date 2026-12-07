@@ -230,6 +230,20 @@ class ZoneSettingUpdate(BaseModel):
         return self
 
 
+class ProgramSegmentOut(BaseModel):
+    """Days in a row on which one screw program (limit set) ran most."""
+
+    period_from: date
+    period_to: date
+    limits: Limits
+    reference: StatsOut = Field(description="Reference of this program (see reference_kind).")
+    reference_kind: Literal["reference", "program_start"] = Field(
+        description="August data of the same program, or the program's first 7 production days / 30 values."
+    )
+    band: Band | None = Field(description="Reference mean ± 2 s of this program; null without s.")
+    zones: ZoneLines
+
+
 class ProcessTimeseries(BaseModel):
     """Torque or angle of one screw point over time. Measurements: first attempts with plc_status I."""
 
@@ -241,9 +255,19 @@ class ProcessTimeseries(BaseModel):
     band: Band | None = Field(
         description="Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s."
     )
-    points: list[ProcessPoint]
+    points: list[ProcessPoint] = Field(
+        description="Per period the measurements of the program that ran most that day (see segments)."
+    )
+    segments: list[ProgramSegmentOut] = Field(
+        default_factory=list,
+        description="Program runs in time order, each with its own limits, zones and reference band "
+        "(a program change, e.g. A-FS-7/8 on 06./07.10., starts a new segment).",
+    )
+    hidden_n: int = Field(
+        default=0, description="Measurements not drawn: on their day another program ran more often."
+    )
     other_programs: list[OtherProgram] = Field(
-        description="Measurements with other limits (another screw program), left out of points."
+        description="Measurements with limits other than the reference program (another screw program)."
     )
     zones: ZoneLines | None = Field(description="Zone lines for the chart; null without limits.")
 
