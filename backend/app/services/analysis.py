@@ -47,6 +47,7 @@ from app.services.timeseries import (
     descriptive_stats,
     frame_buckets,
     period_starts,
+    process_measurement_mask,
 )
 
 # Reference = the historical August delivery (TASK.md: "August ist die historische Referenz").
@@ -140,10 +141,10 @@ def load_measurements(
     exclude_batch: str | None = None,
     screw_point_ids: Iterable[str] | None = None,
 ) -> pd.DataFrame:
-    """Valid process measurements (first attempts with plc_status I, timeseries.is_process_measurement)
-    with their limits. Columns: screw_point_id, production_timestamp, day, value, the 4 limits."""
+    """Valid process measurements (timeseries.is_process_measurement) with their limits.
+    Columns: screw_point_id, production_timestamp, day, value, the 4 limits."""
     first = get_dataset(db).first
-    frame = select_rows(first[(first["plc_status"] == "I").to_numpy()], filters, batch, exclude_batch)
+    frame = select_rows(first[process_measurement_mask(first)], filters, batch, exclude_batch)
     if screw_point_ids is not None:
         frame = frame[frame["screw_point_id"].isin(list(screw_point_ids)).to_numpy()]
     frame = frame[["screw_point_id", "production_timestamp", "day", VALUE_COLUMN[metric], *PROGRAM_COLUMNS]]

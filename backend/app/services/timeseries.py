@@ -43,23 +43,40 @@ def descriptive_stats(values: Sequence[float]) -> Stats:
     )
 
 
-def is_process_measurement(*, status: str, plc_status: str) -> bool:
-    """Rows used for process statistics (team decision 27.11.).
+def is_process_measurement(
+    *, status: str, plc_status: str, torque_status: str = "00", angle_status: str = "00"
+) -> bool:
+    """Rows used for process statistics (team decision 27.11., extended 07.12.).
 
     Only first attempts (status "10"), so every screw case counts once and first and repeat
     attempts are not mixed (Lernleitfaden 05). Only plc_status "I" (OK) is a confirmed
     measurement: "N" (NIO) rows often carry placeholders such as 999.99° (TASK.md B11), and
-    V/X/M (not transmitted, not used, manual) are not confirmed values. Such cases still count as
-    NOK in the rates; only their numbers stay out of mean and spread.
+    V/X/M (not transmitted, not used, manual) are not confirmed values. A plc-I row whose torque
+    AND angle flag both say NOK is contradictory and carries no usable value (real data: 0 Nm and
+    0°, 13 rows since September); one NOK flag alone keeps the value (B9: a real angle below the
+    limit). Such cases still count as NOK in the rates; only their numbers stay out of mean and
+    spread.
     """
-    return status == "10" and plc_status == "I"
+    both_flags_nok = torque_status == "01" and angle_status == "01"
+    return status == "10" and plc_status == "I" and not both_flags_nok
+
+
+def process_measurement_mask(first_attempts: pd.DataFrame) -> np.ndarray:
+    """is_process_measurement for a table of status-10 rows (same rule, whole columns at once)."""
+    both_flags_nok = (first_attempts["torque_status"] == "01") & (first_attempts["angle_status"] == "01")
+    return ((first_attempts["plc_status"] == "I") & ~both_flags_nok).to_numpy()
 
 
 def process_values(rows: Iterable[Mapping[str, Any]], field: str) -> list[float]:
     return [
         row[field]
         for row in rows
-        if is_process_measurement(status=row["status"], plc_status=row["plc_status"])
+        if is_process_measurement(
+            status=row["status"],
+            plc_status=row["plc_status"],
+            torque_status=row.get("torque_status", "00"),
+            angle_status=row.get("angle_status", "00"),
+        )
     ]
 
 

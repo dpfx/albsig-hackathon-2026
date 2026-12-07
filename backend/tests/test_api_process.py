@@ -54,6 +54,28 @@ def test_process_timeseries_leaves_out_nio_first_attempts(client, db):
     assert body["points"][0]["mean"] == 45
 
 
+def test_process_timeseries_leaves_out_plc_ok_rows_whose_flags_both_say_nok(client, db):
+    # Real data (05.10., A-FS-7): plc I, 0 Nm / 0°, torque_status and angle_status 01. No usable
+    # measurement; it once raised a false spread alarm (0.81 instead of 0.047 Nm).
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), torque=12.0)
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), torque=0.0, angle=0.0, first_flags=("01", "01"))
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "torque"}).json()
+
+    assert body["points"][0]["n"] == 1
+    assert body["points"][0]["mean"] == 12.0
+
+
+def test_a_single_nok_flag_keeps_the_measured_value(client, db):
+    # B9: angle 9.5° below the 10° limit, angle_status 01, torque fine: a real (low) measurement.
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), angle=45)
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), angle=9.5, first_flags=("00", "01"))
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "angle"}).json()
+
+    assert body["points"][0]["n"] == 2
+
+
 def test_process_timeseries_needs_a_screw_point(client, db):
     assert client.get("/api/process/timeseries", params={"metric": "angle"}).status_code == 422
 
