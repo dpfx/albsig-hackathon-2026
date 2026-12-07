@@ -93,3 +93,18 @@ def test_finding_params_stay_numbers(client, db):
 
     for finding in client.get("/api/findings").json():
         assert all(value is None or isinstance(value, (int, float)) for value in finding["params"].values())
+
+
+def test_a_program_that_always_runs_in_the_info_zone_is_no_level_finding(client, db):
+    # Real data, station 120 (07.12.): program 110-145 Nm runs at 120 Nm from its start, centre
+    # 127.5 Nm -> (127.5-120)/(127.5-110) = 43 % of the way = info zone on every day, although
+    # nothing changed (0.03 s against its start reference). Only a zone worse than the
+    # reference's own zone counts.
+    for d in range(10):
+        for i in range(10):
+            add_case(
+                db, product_id=f"N{d}-{i}", timestamp=datetime(2026, 9, 1 + d, 8, i),
+                torque=120.0 + (0.02 if i % 2 else -0.02), torque_limits=(110, 145), batch="wave",
+            )
+
+    assert mean_shift(client) == []

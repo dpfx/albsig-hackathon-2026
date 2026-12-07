@@ -353,8 +353,13 @@ def _measurement_findings(
         inside = ((current_days >= onset.started) & (current_days <= onset.detected)).to_numpy()
         return descriptive_stats(values[inside])
 
+    # A zone only counts when it is worse than the reference's own zone: a program that always
+    # runs off-centre (station 120: 120 Nm in 110-145 Nm = info zone) has not changed.
+    reference_zone = ZONE_ORDER.index(zone_of(ref.median, config)[0]) if ref.median is not None else 0
+
     def zone_direction(median: float) -> int:
-        return zone_of(median, config)[1]
+        zone, direction = zone_of(median, config)
+        return direction if ZONE_ORDER.index(zone) > reference_zone else 0
 
     for onset in episodes(days, level_direction(ref, zone_direction), max_gap=MAX_GAP_DAYS):
         level = _level_finding(point, metric, ref, run_stats(onset), config)
