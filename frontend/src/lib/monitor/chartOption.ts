@@ -17,6 +17,7 @@ import {
 	formatRate,
 	isoWeek
 } from '#lib/format.ts';
+import { findingKey } from '#lib/findings.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { COLORS, type PanelKey, type Visibility } from './series.ts';
@@ -61,6 +62,8 @@ export interface ChartInput {
 	referencePeriod: [number, number] | null;
 	visible: Visibility;
 	selectedAlarmId: number | null;
+	/** Finding chosen in the findings list (findingKey): only it is marked, also inside an alarm. */
+	selectedFinding: string | null;
 }
 
 /** Share of the free height and minimum height in px per panel. */
@@ -286,6 +289,7 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 	const showMean = v[`${metric}_mean`];
 	const showMedian = v[`${metric}_median`];
 	const showBand = v[`${metric}_band`];
+	const showSpread = v[`${metric}_spread`];
 	const showLimits = v[`${metric}_limits`];
 	const showZones = v[`${metric}_zones`];
 	const y = ctx.yAxes.length;
@@ -300,9 +304,14 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 			from: Math.max(seg.from, input.window[0]),
 			to: Math.min(seg.to, input.window[1])
 		}));
+	const spreadOf = (p: Process['points'][number]) =>
+		p.mean != null && p.stddev != null
+			? [p.mean - 2 * p.stddev, p.mean + 2 * p.stddev]
+			: [null, null];
 	const values = inWindow(data.points, input.window, (p) => [
 		showMean ? p.mean : null,
-		showMedian ? p.median : null
+		showMedian ? p.median : null,
+		...(showSpread ? spreadOf(p) : [])
 	]);
 	for (const { segment } of segments) {
 		if (showBand && segment.band) values.push(segment.band.lower, segment.band.upper);
@@ -341,6 +350,45 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				{ color: COLORS.ink, dash: true, symbol: 'rect', shown }
 			)
 		);
+	if (showSpread) {
+		// Mean ± 2 s of each day as a band (two stacked lines: lower edge, then the width), to
+		// compare with the grey reference band ± 2 s. The tooltip shows s of the day.
+		const stack = {
+			stack: `${metric}-spread`,
+			symbol: 'none',
+			silent: true,
+			emphasis: { disabled: true }
+		};
+		ctx.series.push(
+			{
+				id: `${metric}-spread-low`,
+				type: 'line',
+				xAxisIndex: index,
+				yAxisIndex: y,
+				data: data.points.map((p) => [dayStart(p.period_start), spreadOf(p)[0], p.n]),
+				lineStyle: { opacity: 0 },
+				...stack
+			},
+			{
+				id: `${metric}-spread`,
+				name: m.chart_spread_s(),
+				type: 'line',
+				xAxisIndex: index,
+				yAxisIndex: y,
+				data: data.points.map((p) => [
+					dayStart(p.period_start),
+					p.stddev == null ? null : 4 * p.stddev,
+					p.n,
+					p.stddev
+				]),
+				lineStyle: { opacity: 0 },
+				areaStyle: { color: hexAlpha(COLORS.brand, 0.22) },
+				itemStyle: { color: COLORS.brand },
+				...stack
+			}
+		);
+		ctx.units[`${metric}-spread`] = { unit: data.unit, digits: 2 };
+	}
 	ctx.units[`${metric}-mean`] = { unit: data.unit, digits: 2 };
 	ctx.units[`${metric}-median`] = { unit: data.unit, digits: 2 };
 
@@ -569,6 +617,9 @@ function addContextAreas(
  * Findings that are not (yet) part of an alarm, e.g. "info" (a level between the info and the
  * warning line) or a warning seen on one day only: drawn like alarms but lighter, in the colour
  * of their severity, labelled "Befund". Not clickable (there is no alarm to open).
+ * A finding chosen in the findings list is the only one drawn, with a solid border, even if it
+ * belongs to an alarm. Program changes are marked in the torque and angle panels, contradictory
+ * OKs in the quality panel.
  */
 function addFindingAreas(ctx: PanelContext, y: number, ofPanel: (finding: Finding) => boolean) {
 	const { input, index } = ctx;
@@ -579,12 +630,19 @@ function addFindingAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 				(a) => a.kind === f.kind && a.metric === f.metric && a.screw_point_ids.includes(f.group)
 			)
 		);
+	const panelsOfFinding = (f: Schemas['FindingOut']): Finding['metric'][] =>
+		f.metric === 'program'
+			? ['torque', 'angle']
+			: f.metric === 'measurement'
+				? ['rework']
+				: [f.metric];
+	const selected = input.selectedFinding;
 	const areas = input.findings
-		.filter((f) => f.onset && !inAlarm(f))
+		.filter((f) => f.onset && (selected ? findingKey(f) === selected : !inAlarm(f)))
 		.filter((f) =>
 			input.screwPoint === null ? f.metric === 'rework' : f.group === input.screwPoint
 		)
-		.filter((f) => ofPanel({ metric: f.metric } as Finding))
+		.filter((f) => panelsOfFinding(f).some((metric) => ofPanel({ metric } as Finding)))
 		.map((f) => {
 			const color =
 				f.severity === 'info'
@@ -597,15 +655,18 @@ function addFindingAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 				{
 					xAxis: dayStart(f.onset!.started),
 					itemStyle: {
-						color: hexAlpha(color, 0.08),
+						color: hexAlpha(color, selected ? 0.12 : 0.08),
 						borderColor: color,
-						borderType: 'dashed',
-						borderWidth: 1
+						borderType: selected ? 'solid' : 'dashed',
+						borderWidth: selected ? 2 : 1
 					},
 					label: {
 						show: true,
-						position: 'insideTopLeft',
-						formatter: m.chart_finding_label({ severity: text }),
+						// Top right when selected: the label of an alarm on the same days sits top left.
+						position: selected ? 'insideTopRight' : 'insideTopLeft',
+						formatter: selected
+							? m.chart_finding_selected({ severity: text })
+							: m.chart_finding_label({ severity: text }),
 						color: color === COLORS.warning ? COLORS.ink : '#FFFFFF',
 						backgroundColor: color,
 						padding: [2, 4],
@@ -849,7 +910,9 @@ function tooltip(
 		marker: string;
 		value: (number | null)[];
 	}[];
-	const points = list.filter((p) => Array.isArray(p.value) && p.value[1] != null);
+	const points = list.filter(
+		(p) => Array.isArray(p.value) && p.value[1] != null && !p.seriesId.endsWith('-spread-low')
+	);
 	if (!points.length) return '';
 	const t = points[0].value[0] as number;
 	const header =
@@ -858,7 +921,9 @@ function tooltip(
 			: formatDate(t);
 	const rows = points.map((p) => {
 		const unit = units[p.seriesId] ?? { unit: '', digits: 2 };
-		const value = `${formatNumber(p.value[1], unit.digits)}${unit.unit ? ` ${unit.unit}` : ''}`;
+		// The spread band carries s of the day as the fourth value (its second is the band width).
+		const shown = p.seriesId.endsWith('-spread') ? p.value[3] : p.value[1];
+		const value = `${formatNumber(shown, unit.digits)}${unit.unit ? ` ${unit.unit}` : ''}`;
 		return (
 			`<div style="display:flex;gap:12px;justify-content:space-between">` +
 			`<span>${p.marker}${p.seriesName}</span>` +

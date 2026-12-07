@@ -1,5 +1,5 @@
 import type { Schemas } from '#lib/api.ts';
-import { alarmTitle } from '#lib/alarms.ts';
+import { alarmTitle, reasonText } from '#lib/alarms.ts';
 import { formatDate, formatInt, formatNumber, formatRate } from '#lib/format.ts';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -94,6 +94,31 @@ export function findingFacts(f: FindingOut): string[] {
 	if (f.reference_kind === 'program_start') facts.push(m.finding_start_reference());
 	if (f.product_ids?.length) facts.push(m.finding_products({ ids: f.product_ids.join(', ') }));
 	return facts;
+}
+
+/** Rework reasons of the finding's cases, most frequent first: "Drehmoment zu niedrig 1.225".
+ * "NIO (PLC)" is left out: every reworked case has it, it does not tell why. */
+export function findingReasons(f: { params: FindingOut['params'] }, limit = 3): string[] {
+	return Object.entries(f.params)
+		.filter(([key, value]) => key.startsWith('reason_') && key !== 'reason_plc_nio' && value)
+		.sort((a, b) => (b[1] as number) - (a[1] as number))
+		.slice(0, limit)
+		.map(([key, value]) => `${reasonText(key.slice('reason_'.length))} ${formatInt(value)}`);
+}
+
+/** "WT 230: 18,73 % (68 / 363), Rest 8,90 %" for each conspicuous carrier or variant. */
+export function groupText(group: Schemas['GroupOut']): string {
+	const name =
+		group.field === 'fixture_carrier'
+			? m.compare_carrier({ value: group.value })
+			: m.group_variant({ value: group.value });
+	return m.group_rate({
+		name,
+		rate: formatRate(group.rate),
+		events: formatInt(group.events),
+		n: formatInt(group.n),
+		others: formatRate(group.others_rate)
+	});
 }
 
 /** "01.09.2026 – 25.11.2026 · 51 Tage". */

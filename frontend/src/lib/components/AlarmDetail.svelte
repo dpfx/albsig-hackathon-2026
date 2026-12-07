@@ -8,6 +8,7 @@
 		zoneTexts
 	} from '#lib/alarms.ts';
 	import type { Schemas } from '#lib/api.ts';
+	import { groupText } from '#lib/findings.ts';
 	import { formatDate, formatDateTime, formatInt, formatNumber, formatRate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import SeverityTag from './SeverityTag.svelte';
@@ -38,9 +39,7 @@
 
 	const influenceTexts: Record<Schemas['Influence']['field'], () => string> = {
 		station_plc: m.influence_station_plc,
-		description: m.influence_description,
-		product_variant: m.influence_product_variant,
-		fixture_carrier: m.influence_fixture_carrier
+		description: m.influence_description
 	};
 
 	function unitOf(finding: Finding): string {
@@ -203,6 +202,23 @@
 				{/each}
 			</article>
 		{/each}
+	</section>
+
+	<section>
+		<h3
+			class="mb-1 border-b border-line pb-1 text-caption font-semibold tracking-wide text-ink-2 uppercase"
+		>
+			{m.alarm_groups()}
+		</h3>
+		{#if alarm.groups?.length}
+			<ul class="space-y-1 tabular-nums">
+				{#each alarm.groups as group (group.field + group.value)}
+					<li>{groupText(group)}</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-muted">{m.alarm_groups_none()}</p>
+		{/if}
 	</section>
 
 	<section>

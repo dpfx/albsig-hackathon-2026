@@ -29,11 +29,13 @@ export type SeriesKey =
 	| 'torque_mean'
 	| 'torque_median'
 	| 'torque_band'
+	| 'torque_spread'
 	| 'torque_limits'
 	| 'torque_zones'
 	| 'angle_mean'
 	| 'angle_median'
 	| 'angle_band'
+	| 'angle_spread'
 	| 'angle_limits'
 	| 'angle_zones'
 	| 'n'
@@ -62,6 +64,7 @@ export interface LegendItem {
 const mean: Swatch = { kind: 'line', color: COLORS.brand, marker: 'rect' };
 const median: Swatch = { kind: 'line', color: COLORS.ink, dash: true, marker: 'rect' };
 const band: Swatch = { kind: 'band', color: COLORS.muted };
+const spread: Swatch = { kind: 'band', color: COLORS.brand };
 const limits: Swatch = { kind: 'limits', color: COLORS.ink };
 const zones: Swatch = { kind: 'zones' };
 
@@ -100,6 +103,7 @@ export const PANEL_LEGEND: Record<PanelKey, LegendItem[]> = {
 		{ key: 'torque_mean', label: m.legend_mean, swatch: mean },
 		{ key: 'torque_median', label: m.legend_median, swatch: median },
 		{ key: 'torque_band', label: m.legend_band, swatch: band },
+		{ key: 'torque_spread', label: m.legend_spread, swatch: spread },
 		{ key: 'torque_limits', label: m.legend_limits, swatch: limits },
 		{ key: 'torque_zones', label: m.legend_zones, swatch: zones }
 	],
@@ -107,6 +111,7 @@ export const PANEL_LEGEND: Record<PanelKey, LegendItem[]> = {
 		{ key: 'angle_mean', label: m.legend_mean, swatch: mean },
 		{ key: 'angle_median', label: m.legend_median, swatch: median },
 		{ key: 'angle_band', label: m.legend_band, swatch: band },
+		{ key: 'angle_spread', label: m.legend_spread, swatch: spread },
 		{ key: 'angle_limits', label: m.legend_limits, swatch: limits },
 		{ key: 'angle_zones', label: m.legend_zones, swatch: zones }
 	],
@@ -127,5 +132,7 @@ export function defaultVisibility(): Visibility {
 		for (const item of items) visible[item.key] = true;
 	visible.torque_median = false;
 	visible.angle_median = false;
+	visible.torque_spread = false; // switched on for a spread finding
+	visible.angle_spread = false;
 	return visible;
 }

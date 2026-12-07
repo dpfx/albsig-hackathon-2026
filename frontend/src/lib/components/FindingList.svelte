@@ -5,28 +5,32 @@
 		findingKey,
 		findingObservation,
 		findingPeriod,
-		findingTitle
+		findingReasons,
+		findingTitle,
+		groupText
 	} from '#lib/findings.ts';
 	import { severityTexts } from '#lib/alarms.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	// All findings of the new data (GET /api/findings) as sentences, in the backend's order:
-	// ongoing first, then critical, warning, info. Info findings never become an alarm (inside the
-	// tolerance, program changes, contradictory OKs). A click shows the finding in the chart.
+	// ongoing first, then critical, warning, info. "Probleme" = warning and critical; "Hinweise" =
+	// info, which never becomes an alarm (inside the tolerance, program changes, contradictory OKs).
+	// A click shows the finding in the chart. The filter is bound, so it survives a tab switch.
 	let {
 		findings,
 		selectedKey,
-		onselect
+		onselect,
+		filter = $bindable('problems')
 	}: {
 		findings: FindingOut[];
 		selectedKey: string | null;
 		onselect: (finding: FindingOut) => void;
+		filter?: 'problems' | 'hints';
 	} = $props();
 
-	let showAll = $state(false);
-
-	const ongoing = $derived(findings.filter((f) => f.onset?.ongoing));
-	const shown = $derived(showAll ? findings : ongoing);
+	const problems = $derived(findings.filter((f) => f.severity !== 'info'));
+	const hints = $derived(findings.filter((f) => f.severity === 'info'));
+	const shown = $derived(filter === 'problems' ? problems : hints);
 
 	const tagClass: Record<FindingOut['severity'], string> = {
 		critical: 'bg-critical text-white',
@@ -44,11 +48,21 @@
 
 <div class="flex items-center gap-2 border-b border-line px-3 py-2">
 	<div class="flex">
-		<button type="button" class="segment" aria-pressed={!showAll} onclick={() => (showAll = false)}>
-			{m.findings_filter_ongoing({ count: ongoing.length })}
+		<button
+			type="button"
+			class="segment"
+			aria-pressed={filter === 'problems'}
+			onclick={() => (filter = 'problems')}
+		>
+			{m.findings_filter_problems({ count: problems.length })}
 		</button>
-		<button type="button" class="segment" aria-pressed={showAll} onclick={() => (showAll = true)}>
-			{m.alarms_filter_all({ count: findings.length })}
+		<button
+			type="button"
+			class="segment"
+			aria-pressed={filter === 'hints'}
+			onclick={() => (filter = 'hints')}
+		>
+			{m.findings_filter_hints({ count: hints.length })}
 		</button>
 	</div>
 </div>
@@ -56,7 +70,7 @@
 
 {#if shown.length === 0}
 	<p class="px-3 py-4 text-table text-muted">
-		{showAll ? m.findings_empty() : m.findings_empty_ongoing()}
+		{filter === 'problems' ? m.findings_empty_problems() : m.findings_empty()}
 	</p>
 {:else}
 	<ul class="min-h-0 flex-1 overflow-y-auto">
@@ -91,6 +105,19 @@
 					</span>
 					<span class="text-table font-semibold">{findingTitle(finding)}</span>
 					<span class="text-caption text-ink tabular-nums">{findingObservation(finding)}</span>
+					{#if findingReasons(finding).length}
+						<span class="text-caption text-ink">
+							{m.finding_reasons({ reasons: findingReasons(finding).join(', ') })}
+						</span>
+					{/if}
+					{#if finding.groups?.length}
+						<span class="text-caption font-semibold text-ink">
+							{m.finding_groups()}
+							{#each finding.groups as group (group.field + group.value)}
+								<span class="block font-normal tabular-nums">{groupText(group)}</span>
+							{/each}
+						</span>
+					{/if}
 					{#each findingFacts(finding) as fact (fact)}
 						<span class="text-caption text-ink-2 tabular-nums">{fact}</span>
 					{/each}

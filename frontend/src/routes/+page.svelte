@@ -53,6 +53,7 @@
 	/** Right panel: the alarms or all findings (incl. info that never becomes an alarm). */
 	let sidebarTab = $state<'alarms' | 'findings'>('alarms');
 	let selectedFindingKey = $state<string | null>(null);
+	let findingFilter = $state<'problems' | 'hints'>('problems');
 	let chartHeight = $state(0);
 
 	function extentOf(filters: Schemas['FilterOptions'] | null): [number, number] | null {
@@ -216,7 +217,8 @@
 				.join(' · '),
 			referencePeriod,
 			visible,
-			selectedAlarmId
+			selectedAlarmId,
+			selectedFinding: sidebarTab === 'findings' ? selectedFindingKey : null
 		};
 	});
 	const chart = $derived(chartInput ? buildChartOption(chartInput) : null);
@@ -257,6 +259,8 @@
 		visible.alarms = true;
 		if (finding.metric === 'rework') visible.rework = true;
 		else visible[`${finding.metric}_mean`] = true;
+		if (finding.kind === 'spread_increase' && finding.metric !== 'rework')
+			visible[`${finding.metric}_spread`] = true;
 		showInChart(finding);
 	}
 
@@ -281,6 +285,11 @@
 		else if (finding.metric === 'measurement') visible.nok = true;
 		else if (finding.metric === 'program') visible.torque_limits = visible.angle_limits = true;
 		else visible[`${finding.metric}_mean`] = true;
+		if (
+			finding.kind === 'spread_increase' &&
+			(finding.metric === 'torque' || finding.metric === 'angle')
+		)
+			visible[`${finding.metric}_spread`] = true;
 		if (finding.onset)
 			showInChart({ onset_started: finding.onset.started, onset_detected: finding.onset.detected });
 	}
@@ -343,6 +352,7 @@
 		granularity = 'day';
 		visible = defaultVisibility();
 		selectedAlarmId = null;
+		selectedFindingKey = null;
 		preset('since_reference');
 	}
 </script>
@@ -474,6 +484,7 @@
 				<FindingList
 					findings={findings.value ?? []}
 					selectedKey={selectedFindingKey}
+					bind:filter={findingFilter}
 					onselect={focusFinding}
 				/>
 			{:else if selectedAlarmId !== null}
