@@ -36,7 +36,7 @@ AlarmKey = str  # station: one alarm (event) per station
 ACTIVE = ("open", "acknowledged")
 SEVERITY_ORDER = {"info": 0, "warning": 1, "critical": 2}
 # Order within an alarm at equal severity and size: a rising rework rate hits production first.
-KIND_ORDER = {"rework_increase": 0, "mean_shift": 1, "spread_increase": 2}
+KIND_ORDER = {"carrier_anomaly": 0, "rework_increase": 1, "mean_shift": 2, "spread_increase": 3}
 ZONES = ["normal", "info", "warning", "critical"]
 MIN_PERIODS = 2  # warnings: alarm only after at least 2 deviating days in a row (alarm quality)
 MAX_GAP_DAYS = 2  # episodes of one station at most this many days apart are one event
@@ -113,11 +113,13 @@ def _importance(entry: dict) -> tuple:
 def _bundle(station: str, members: list[tuple[ChangeFinding, Onset]]) -> AlarmCandidate:
     """One alarm candidate from the findings of one station and period.
 
-    Findings of the same kind, metric and direction are one entry with all its screw points.
+    Findings of the same kind, metric, direction and context (carrier) are one entry with all its
+    screw points.
     """
     entries: dict[tuple, list[tuple[ChangeFinding, Onset]]] = defaultdict(list)
     for finding, onset in members:
-        entries[(finding.kind, finding.metric, _direction(finding))].append((finding, onset))
+        context = tuple(sorted(finding.context.items()))
+        entries[(finding.kind, finding.metric, _direction(finding), context)].append((finding, onset))
     station_entries = [
         {
             "kind": kind,
@@ -131,8 +133,9 @@ def _bundle(station: str, members: list[tuple[ChangeFinding, Onset]]) -> AlarmCa
             "periods": max(o.periods for _, o in group),
             "ongoing": any(o.ongoing for _, o in group),
             "details": {f.group: f.params for f, _ in group},
+            "context": dict(context),
         }
-        for (kind, metric, direction), group in entries.items()
+        for (kind, metric, direction, context), group in entries.items()
     ]
     station_entries.sort(key=_importance)
     points = {p for e in station_entries for p in e["screw_point_ids"]}

@@ -32,6 +32,7 @@ KIND = {
     "mean_shift": "Mittelwertverschiebung",
     "spread_increase": "Streuungszunahme",
     "rework_increase": "Anstieg",
+    "carrier_anomaly": "Auffälliger Werkstückträger",
 }
 METRIC = {"torque": ("Drehmoment", "Nm"), "angle": ("Winkel", "°"), "rework": ("Nacharbeitsquote", "%")}
 REASONS = {
@@ -75,9 +76,11 @@ def _percent(rate: float | None) -> str:
     return "–" if rate is None else f"{_number(rate * 100)} %"
 
 
-def _title(kind: str, metric: str, direction: int) -> str:
+def _title(kind: str, metric: str, direction: int, context: dict | None = None) -> str:
     """E.g. "Anstieg der Nacharbeitsquote", "Mittelwertverschiebung beim Winkel (steigend)"."""
     name, _ = METRIC[metric]
+    if kind == "carrier_anomaly":
+        return f"Auffälliger Werkstückträger {(context or {}).get('fixture_carrier', '?')} (Nacharbeitsquote)"
     if kind == "rework_increase":
         return f"Anstieg der {name}"
     if kind == "mean_shift":
@@ -90,18 +93,17 @@ def _finding_lines(entry: dict) -> list[str]:
     lines = []
     for point in entry["screw_point_ids"]:
         d = entry["details"].get(point, {})
-        if kind == "rework_increase":
+        if kind == "carrier_anomaly":
+            lines.append(
+                f"   - {point}: Nacharbeitsquote {_percent(d.get('rate'))} ({d.get('events')} von {d.get('n')}), "
+                f"andere Träger {_percent(d.get('others_rate'))} ({d.get('others_events')} von {d.get('others_n')})"
+            )
+        elif kind == "rework_increase":
             lines.append(
                 f"   - {point}: Nacharbeitsquote {_percent(d.get('current_rate'))} "
                 f"({d.get('current_events')} von {d.get('current_n')} seit Beginn), "
                 f"Referenz {_percent(d.get('reference_rate'))} ({d.get('reference_events')} von {d.get('reference_n')})"
             )
-            reasons = sorted(
-                ((key.removeprefix("reason_"), n) for key, n in d.items() if key.startswith("reason_")),
-                key=lambda item: -item[1],
-            )
-            if reasons:
-                lines.append("     Gründe der Nacharbeit: " + ", ".join(f"{REASONS.get(r, r)}: {n}" for r, n in reasons))
         elif kind == "mean_shift":
             lines.append(
                 f"   - {point}: Mittelwert {_number(d.get('current_mean'))} {unit} (n = {d.get('current_n')}), "
@@ -114,6 +116,12 @@ def _finding_lines(entry: dict) -> list[str]:
                 f"Referenz {_number(d.get('reference_stddev'))} {unit} (n = {d.get('reference_n')}), "
                 f"Faktor {_number(d.get('ratio'), 1)}"
             )
+        reasons = sorted(
+            ((key.removeprefix("reason_"), n) for key, n in d.items() if key.startswith("reason_")),
+            key=lambda item: -item[1],
+        )
+        if reasons:
+            lines.append("     Gründe der Nacharbeit: " + ", ".join(f"{REASONS.get(r, r)}: {n}" for r, n in reasons))
     return lines
 
 
@@ -149,7 +157,7 @@ def alarm_message(alarm: Alarm, *, escalated: bool = False) -> tuple[str, str]:
     more = len(findings) - 1
     subject = (
         f"{'Eskalation: ' if escalated else ''}[{SEVERITY[alarm.severity]}] Station {alarm.station}: "
-        f"{_title(headline['kind'], headline['metric'], headline['direction'])} ({points})"
+        f"{_title(headline['kind'], headline['metric'], headline['direction'], headline.get('context'))} ({points})"
         + (f" und {more} weitere Auffälligkeit{'en' if more > 1 else ''}" if more else "")
     )
     all_points = ", ".join(alarm.screw_point_ids)
@@ -168,7 +176,7 @@ def alarm_message(alarm: Alarm, *, escalated: bool = False) -> tuple[str, str]:
     ]
     for number, entry in enumerate(findings, start=1):
         lines.append(
-            f"{number}. {_title(entry['kind'], entry['metric'], entry['direction'])} · "
+            f"{number}. {_title(entry['kind'], entry['metric'], entry['direction'], entry.get('context'))} · "
             f"{SEVERITY[entry['severity']]} · {', '.join(entry['screw_point_ids'])} · "
             f"seit {_date(entry['onset_started'])}"
             + (f" ({entry['periods']} Tage)" if entry.get("periods") else "")

@@ -78,6 +78,12 @@
 				events: formatInt(events),
 				n: formatInt(n)
 			});
+		if (finding.kind === 'carrier_anomaly')
+			return [
+				[m.alarm_carrier_rate(), rate(p.rate, p.events, p.n)],
+				[m.alarm_others_rate(), rate(p.others_rate, p.others_events, p.others_n)],
+				[m.alarm_factor(), `${formatNumber(p.factor, 1)} ×`]
+			];
 		return [
 			[m.alarm_reference_rate(), rate(p.reference_rate, p.reference_events, p.reference_n)],
 			[m.alarm_current_rate(), rate(p.current_rate, p.current_events, p.current_n)],
@@ -124,7 +130,7 @@
 			<SeverityTag {alarm} />
 			<span class="text-caption text-muted tabular-nums">#{alarm.id}</span>
 		</div>
-		<h2 class="text-panel leading-snug font-semibold">{alarmTitle(alarm)}</h2>
+		<h2 class="text-panel leading-snug font-semibold">{alarmTitle(findings[0])}</h2>
 	</header>
 
 	<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">

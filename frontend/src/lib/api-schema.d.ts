@@ -482,7 +482,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase' | 'carrier_anomaly';
 			/**
 			 * Metric
 			 * @enum {string}
@@ -578,7 +578,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase' | 'carrier_anomaly';
 			/**
 			 * Metric
 			 * @enum {string}
@@ -602,6 +602,18 @@ export interface components {
 			 * @description Deviating days in a row (null for older alarms).
 			 */
 			periods: number | null;
+			/**
+			 * Ongoing
+			 * @description Episode still going on (null for older alarms).
+			 */
+			ongoing?: boolean | null;
+			/**
+			 * Context
+			 * @description E.g. {"fixture_carrier": "230"}.
+			 */
+			context?: {
+				[key: string]: string;
+			};
 			/** Zone */
 			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/** Details */
@@ -649,7 +661,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase' | 'carrier_anomaly';
 			/**
 			 * Metric
 			 * @enum {string}
@@ -933,6 +945,12 @@ export interface components {
 			 */
 			active: number;
 			/**
+			 * Recorded
+			 * @description Past episodes (began and ended in the new data) stored as resolved alarms, no message.
+			 * @default 0
+			 */
+			recorded: number;
+			/**
 			 * Escalated
 			 * @description Ongoing alarms that rose from warning to critical.
 			 */
@@ -1013,7 +1031,8 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind:
+				'mean_shift' | 'spread_increase' | 'rework_increase' | 'program_change' | 'carrier_anomaly';
 			/**
 			 * Group
 			 * @description Screw point.
@@ -1023,7 +1042,21 @@ export interface components {
 			 * Metric
 			 * @enum {string}
 			 */
-			metric: 'torque' | 'angle' | 'rework';
+			metric: 'torque' | 'angle' | 'rework' | 'program';
+			/**
+			 * Reference Kind
+			 * @description Compared with the August data of the same program, or (program_start) with the first 7 production days / 30 measurements of a program that August did not run.
+			 * @default reference
+			 * @enum {string}
+			 */
+			reference_kind: 'reference' | 'program_start';
+			/**
+			 * Context
+			 * @description What it concerns beyond the screw point, e.g. {"fixture_carrier": "230"} (carrier_anomaly).
+			 */
+			context?: {
+				[key: string]: string;
+			};
 			/**
 			 * Severity
 			 * @description From the zones between the limits (torque/angle) or the rework rate. info = shown only, no alarm.
@@ -1037,7 +1070,7 @@ export interface components {
 			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/**
 			 * Params
-			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset.
+			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, share (of the cases since the change), replaces (1 = the old program no longer runs). rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset. carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, smallest of the episode's windows), window_days, reason_<code>.
 			 */
 			params: {
 				[key: string]: number | null;
@@ -1226,17 +1259,26 @@ export interface components {
 			/**
 			 * Started
 			 * Format: date
-			 * @description First day of the current deviating run (estimated start).
+			 * @description First day of the episode (estimated start).
 			 */
 			started: string;
 			/**
 			 * Detected
 			 * Format: date
-			 * @description Latest day of the run (when it was detected).
+			 * @description Latest deviating day of the episode.
 			 */
 			detected: string;
-			/** Periods */
+			/**
+			 * Periods
+			 * @description Deviating days in the episode.
+			 */
 			periods: number;
+			/**
+			 * Ongoing
+			 * @description The latest day with enough cases still deviates.
+			 * @default true
+			 */
+			ongoing: boolean;
 		};
 		/**
 		 * OtherProgram

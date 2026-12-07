@@ -258,13 +258,17 @@ class OnsetOut(BaseModel):
 class FindingOut(BaseModel):
     """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
 
-    kind: Literal["mean_shift", "spread_increase", "rework_increase", "program_change"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly"]
     group: str = Field(description="Screw point.")
     metric: Literal["torque", "angle", "rework", "program"]
     reference_kind: Literal["reference", "program_start"] = Field(
         default="reference",
         description="Compared with the August data of the same program, or (program_start) with the first "
         "7 production days / 30 measurements of a program that August did not run.",
+    )
+    context: dict[str, str] = Field(
+        default_factory=dict,
+        description="What it concerns beyond the screw point, e.g. {\"fixture_carrier\": \"230\"} (carrier_anomaly).",
     )
     severity: Literal["info", "warning", "critical"] = Field(
         description="From the zones between the limits (torque/angle) or the rework rate. "
@@ -279,7 +283,10 @@ class FindingOut(BaseModel):
         "program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, "
         "share (of the cases since the change), replaces (1 = the old program no longer runs). "
         "rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since "
-        "the onset, factor, reason_<code> = reworked cases per reason since the onset."
+        "the onset, factor, reason_<code> = reworked cases per reason since the onset. "
+        "carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, "
+        "others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, "
+        "smallest of the episode's windows), window_days, reason_<code>."
     )
     onset: OnsetOut | None = Field(
         description="Current run of deviating days: estimated start and latest day; null if over."
@@ -328,7 +335,7 @@ class FilterOptions(BaseModel):
 class AlarmFindingOut(BaseModel):
     """One finding bundled into an alarm (same kind, metric and direction at the station)."""
 
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase", "carrier_anomaly"]
     metric: Literal["torque", "angle", "rework"]
     direction: int
     severity: Literal["warning", "critical"]
@@ -337,6 +344,7 @@ class AlarmFindingOut(BaseModel):
     onset_detected: date | None
     periods: int | None = Field(description="Deviating days in a row (null for older alarms).")
     ongoing: bool | None = Field(default=None, description="Episode still going on (null for older alarms).")
+    context: dict[str, str] = Field(default_factory=dict, description="E.g. {\"fixture_carrier\": \"230\"}.")
     zone: Literal["normal", "info", "warning", "critical"] | None = None
     details: dict[str, dict[str, float | int | None]]
 
@@ -347,7 +355,7 @@ class AlarmOut(OrmModel):
     (the most important one, first in `findings`)."""
 
     id: int
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase", "carrier_anomaly"]
     metric: Literal["torque", "angle", "rework"]
     station: str
     direction: int = Field(description="+1 rising, -1 falling (spread increase: always +1).")

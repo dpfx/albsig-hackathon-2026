@@ -41,6 +41,7 @@ from app.services.zones import (
     position_pct,
     zone_of,
 )
+from app.services.carriers import group_episodes
 from app.services.dataset import get_dataset, to_float
 from app.services.timeseries import (
     Stats,
@@ -309,6 +310,7 @@ def find_changes(
                     results.append((finding, onset))
     results.extend(find_program_changes(db, filters, reference, exclude))
     results.extend(find_rework_increases(db, filters, reference, exclude))
+    results.extend(find_carrier_anomalies(db, filters, exclude))
     results = [(finding, onset) for finding, onset in results if worth_reporting(finding, onset)]
     order = {"critical": 0, "warning": 1, "info": 2}
     return sorted(
@@ -462,6 +464,17 @@ def find_rework_increases(
             for reason, count in reason_counts(since_onset, "rework_reasons").items():
                 finding.params[f"reason_{reason}"] = count
             results.append((finding, onset))
+    return results
+
+
+def find_carrier_anomalies(db: Session, filters: Filters, exclude: str | None) -> list[tuple[ChangeFinding, Onset]]:
+    """Carriers with clearly more reworked cases than the other carriers of the same days
+    (services/carriers.py). The params also count the rework reasons ("reason_<code>")."""
+    results = []
+    for finding, onset, reworked in group_episodes(load_cases(db, filters, exclude_batch=exclude)):
+        for reason, count in reason_counts(reworked, "rework_reasons").items():
+            finding.params[f"reason_{reason}"] = count
+        results.append((finding, onset))
     return results
 
 

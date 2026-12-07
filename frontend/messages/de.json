@@ -6,13 +6,8 @@
 	"alarm_current_sd": "Aktuelle Streuung (s)",
 	"alarm_days": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{count} Tag",
 				"countPlural=other": "{count} Tage"
@@ -34,6 +29,10 @@
 	"alarm_influences": "Mögliche Einflussfaktoren",
 	"alarm_influences_none": "Keine neuen Werte gegenüber der Referenz.",
 	"alarm_interpretation": "Interpretation",
+	"alarm_kind_carrier_anomaly": "Auffälliger Werkstückträger",
+	"alarm_kind_carrier_anomaly_of": "Auffälliger Werkstückträger {carrier}",
+	"alarm_carrier_rate": "Quote des Werkstückträgers",
+	"alarm_others_rate": "Quote der anderen Träger (gleiche Tage)",
 	"alarm_kind_mean_shift": "Mittelwertverschiebung",
 	"alarm_kind_rework_increase": "Anstieg Nacharbeitsquote",
 	"alarm_kind_spread_increase": "Streuungszunahme",
@@ -42,13 +41,8 @@
 	"alarm_metric_torque": "Drehmoment",
 	"alarm_observation": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Beobachtung · {count} Befund",
 				"countPlural=other": "Beobachtung · {count} Befunde"
@@ -75,13 +69,8 @@
 	"alarms_filter_all": "Alle ({count})",
 	"alarms_more_findings": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "+ {count} weiterer Befund",
 				"countPlural=other": "+ {count} weitere Befunde"

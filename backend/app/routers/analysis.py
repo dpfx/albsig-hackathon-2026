@@ -223,6 +223,7 @@ def get_findings(
                 group=finding.group,
                 metric=finding.metric,
                 reference_kind=finding.reference_kind,
+                context=finding.context,
                 severity=finding.severity,
                 zone=finding.zone,
                 params=finding.params,
