@@ -1,7 +1,7 @@
 """Final OK of the controller although both measurement flags say NOK (07.12.).
 
-Real data: from 21.09. the controller reports a final "I" (OK) 15 times with 0 Nm / 0° and
-torque_status = angle_status = 01 (A-FS-7 eleven times, A-FS-13 three times, A-FS-8 once); never in
+Real data: from 21.09. the controller reports a final "I" (OK) 14 times with 0 Nm / 0° and
+torque_status = angle_status = 01 (A-FS-7 ten times, A-FS-13 three times, A-FS-8 once); never in
 August. The KPI already counts these cases as final NOK (the values contradict the OK). The finding
 names the screw point, how often, when and which products, so they can be checked (possible escape).
 """

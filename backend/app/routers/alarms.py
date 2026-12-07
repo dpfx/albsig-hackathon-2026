@@ -9,7 +9,7 @@ from app.db import DbSession
 from app.errors import api_error
 from app.models import Alarm
 from app.schemas import AlarmDetailOut, AlarmOut, AlarmUpdate, ApiError, ErrorCode, EvaluationOut
-from app.services.alarms import evaluate_alarms, possible_influences
+from app.services.alarms import alarm_groups, evaluate_alarms, possible_influences
 from app.services.analysis import Filters, other_programs, reference_filters
 
 router = APIRouter(prefix="/alarms", tags=["alarms"])
@@ -60,6 +60,7 @@ def get_alarm(alarm_id: int, db: DbSession):
         {
             **AlarmOut.model_validate(alarm).model_dump(),
             "influences": possible_influences(db, alarm.screw_point_ids),
+            "groups": alarm_groups(db, alarm.screw_point_ids, alarm.onset_started, alarm.onset_detected),
             "other_programs": other_programs(db, alarm.screw_point_ids, Filters()),
         }
     )

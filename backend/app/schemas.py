@@ -272,6 +272,19 @@ class ProcessTimeseries(BaseModel):
     zones: ZoneLines | None = Field(description="Zone lines for the chart; null without limits.")
 
 
+class GroupOut(BaseModel):
+    """A carrier or variant with clearly more reworked cases than the rest (a hint, not a cause)."""
+
+    field: Literal["fixture_carrier", "product_variant"]
+    value: str
+    events: int = Field(description="Reworked cases of the group.")
+    n: int = Field(description="Cases of the group.")
+    rate: float
+    others_events: int = Field(description="Reworked cases of all other groups, same screw points and period.")
+    others_n: int
+    others_rate: float
+
+
 class OnsetOut(BaseModel):
     started: date = Field(description="First day of the episode (estimated start).")
     detected: date = Field(description="Latest deviating day of the episode.")
@@ -297,6 +310,11 @@ class FindingOut(BaseModel):
         description="What it concerns beyond the screw point, e.g. {\"fixture_carrier\": \"230\"} (carrier_anomaly).",
     )
     product_ids: list[str] = Field(default_factory=list, description="Products to check (contradictory_ok).")
+    groups: list[GroupOut] = Field(
+        default_factory=list,
+        description="rework_increase: carriers/variants with clearly more reworked cases since the onset "
+        "(exact binomial test against the other cases, p < 1e-6, >= 4 cases, >= 2 times their rate).",
+    )
     severity: Literal["info", "warning", "critical"] = Field(
         description="From the zones between the limits (torque/angle) or the rework rate. "
         "info = shown only, no alarm."
@@ -417,8 +435,8 @@ class AlarmOut(OrmModel):
 
 
 class Influence(BaseModel):
-    field: Literal["station_plc", "description", "product_variant", "fixture_carrier"]
-    values: list[str] = Field(description="Values in the new data that the reference never had.")
+    field: Literal["station_plc", "description"]
+    values: list[str] = Field(description="Master data in the new data that the reference never had.")
 
 
 class AlarmOtherProgram(OtherProgram):
@@ -428,6 +446,10 @@ class AlarmOtherProgram(OtherProgram):
 class AlarmDetailOut(AlarmOut):
     influences: list[Influence] = Field(
         description="Possible influences: facts from the data, not causes (e.g. master-data change)."
+    )
+    groups: list[GroupOut] = Field(
+        default_factory=list,
+        description="Carriers/variants with clearly more reworked cases in the alarm's period and screw points."
     )
     other_programs: list[AlarmOtherProgram] = Field(
         description="New measurements of these screw points with other limits than the reference "

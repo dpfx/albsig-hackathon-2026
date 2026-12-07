@@ -23,11 +23,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
+import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Alarm
 from app.services.analysis import REFERENCE_BATCH, Filters, find_changes, natural_key
+from app.services.carriers import conspicuous_groups
 from app.services.dataset import get_dataset
 from app.services.change_detection import ChangeFinding, Onset
 from app.services.notifications import notify_alarms
@@ -301,13 +303,15 @@ def evaluate_alarms(db: Session, reference: Filters, now: datetime | None = None
     )
 
 
-INFLUENCE_FIELDS = ("station_plc", "description", "product_variant", "fixture_carrier")
+# Master data only: new variants and carriers are normal (real data: about 250 new variants);
+# carriers/variants that stand out come from conspicuous_groups() by their rework rate.
+INFLUENCE_FIELDS = ("station_plc", "description")
 
 
 def possible_influences(db: Session, screw_point_ids: list[str]) -> list[dict]:
     """Facts, not causes: values in the new data that the reference never had (e.g. B13).
 
-    Per field: station_plc, description (master data), product_variant, fixture_carrier.
+    Per field: station_plc, description (master data).
     """
     influences = []
     rows = get_dataset(db).rows
@@ -320,3 +324,14 @@ def possible_influences(db: Session, screw_point_ids: list[str]) -> list[dict]:
         if new:
             influences.append({"field": name, "values": new})
     return influences
+
+
+def alarm_groups(db: Session, screw_point_ids: list[str], started: date | None, detected: date | None) -> list[dict]:
+    """Conspicuous carriers/variants among the cases of the alarm's screw points and period."""
+    cases = get_dataset(db).cases
+    mask = cases["screw_point_id"].isin(screw_point_ids).to_numpy()
+    if started is not None:
+        mask = mask & (cases["day"] >= pd.Timestamp(started)).to_numpy()
+    if detected is not None:
+        mask = mask & (cases["day"] <= pd.Timestamp(detected)).to_numpy()
+    return conspicuous_groups(cases[mask])

@@ -30,6 +30,11 @@ MIN_EVENTS = 4
 MIN_FACTOR = 3.0
 CRITICAL_FACTOR = 10.0
 
+# Conspicuous groups over a whole period (rework finding, alarm detail): same test, other fields.
+GROUP_FIELDS = ("fixture_carrier", "product_variant")
+GROUP_FACTOR = 2.0  # real data: carrier 230 in the rework wave at station 120 = 2.1 times the rest
+MAX_GROUPS = 5
+
 
 def binomial_tail(k: int, n: int, p: float) -> float:
     """P(X >= k) for X ~ Binomial(n, p), summed in log space (no overflow for n in the thousands)."""
@@ -46,6 +51,39 @@ def binomial_tail(k: int, n: int, p: float) -> float:
     ]
     top = max(terms)
     return min(1.0, math.exp(top) * sum(math.exp(t - top) for t in terms))
+
+
+def conspicuous_groups(cases: pd.DataFrame, fields: tuple[str, ...] = GROUP_FIELDS) -> list[dict]:
+    """Carriers or variants with clearly more reworked cases than all other cases of `cases` (one
+    period, the screw points of a finding or alarm): exact binomial test, p < ALPHA, at least
+    MIN_EVENTS reworked cases and GROUP_FACTOR times the rate of the others. Most significant first.
+    A hint where to look, not a cause."""
+    reworked = (cases["attempt_count"] > 1).to_numpy()
+    total_events, total = int(reworked.sum()), len(cases)
+    found = []
+    for field in fields:
+        per_value = pd.DataFrame({"events": reworked, "value": cases[field].astype(str).to_numpy()})
+        for value, row in per_value.groupby("value")["events"].agg(["sum", "size"]).iterrows():
+            events, n = int(row["sum"]), int(row["size"])
+            others_events, others_n = total_events - events, total - n
+            if events < MIN_EVENTS or others_n == 0:
+                continue
+            others_rate = others_events / others_n
+            if events / n < GROUP_FACTOR * others_rate:
+                continue
+            p_value = binomial_tail(events, n, _null_rate(others_events, others_n))
+            if p_value < ALPHA:
+                found.append((p_value, {
+                    "field": field,
+                    "value": str(value),
+                    "events": events,
+                    "n": n,
+                    "rate": events / n,
+                    "others_events": others_events,
+                    "others_n": others_n,
+                    "others_rate": others_rate,
+                }))
+    return [group for _, group in sorted(found, key=lambda item: item[0])[:MAX_GROUPS]]
 
 
 def _daily(cases: pd.DataFrame, column: str) -> tuple[pd.DataFrame, pd.DataFrame]:

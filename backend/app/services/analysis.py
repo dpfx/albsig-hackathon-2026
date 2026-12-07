@@ -41,7 +41,7 @@ from app.services.zones import (
     position_pct,
     zone_of,
 )
-from app.services.carriers import group_episodes
+from app.services.carriers import conspicuous_groups, group_episodes
 from app.services.dataset import get_dataset, to_float
 from app.services.timeseries import (
     Stats,
@@ -522,6 +522,7 @@ def find_rework_increases(
             since_onset = cases[((case_days >= onset.started) & (case_days <= onset.detected)).to_numpy()]
             for reason, count in reason_counts(since_onset, "rework_reasons").items():
                 finding.params[f"reason_{reason}"] = count
+            finding.groups = conspicuous_groups(since_onset)
             results.append((finding, onset))
     return results
 

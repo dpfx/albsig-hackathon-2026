@@ -40,6 +40,7 @@ class ChangeFinding:
     # Which part of the line it concerns beyond the screw point, e.g. {"fixture_carrier": "230"}.
     context: dict[str, str] = field(default_factory=dict)
     product_ids: list[str] = field(default_factory=list)  # products to check (contradictory_ok)
+    groups: list[dict] = field(default_factory=list)  # conspicuous carriers/variants (services/carriers.py)
 
 
 @dataclass

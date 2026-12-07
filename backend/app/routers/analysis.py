@@ -244,6 +244,7 @@ def get_findings(
                 reference_kind=finding.reference_kind,
                 context=finding.context,
                 product_ids=finding.product_ids,
+                groups=finding.groups,
                 severity=finding.severity,
                 zone=finding.zone,
                 params=finding.params,

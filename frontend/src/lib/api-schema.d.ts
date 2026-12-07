@@ -560,6 +560,11 @@ export interface components {
 			 */
 			influences: components['schemas']['Influence'][];
 			/**
+			 * Groups
+			 * @description Carriers/variants with clearly more reworked cases in the alarm's period and screw points.
+			 */
+			groups?: components['schemas']['GroupOut'][];
+			/**
 			 * Other Programs
 			 * @description New measurements of these screw points with other limits than the reference (another screw program); they are not part of the comparison.
 			 */
@@ -1069,6 +1074,11 @@ export interface components {
 			 */
 			product_ids?: string[];
 			/**
+			 * Groups
+			 * @description rework_increase: carriers/variants with clearly more reworked cases since the onset (exact binomial test against the other cases, p < 1e-6, >= 4 cases, >= 2 times their rate).
+			 */
+			groups?: components['schemas']['GroupOut'][];
+			/**
 			 * Severity
 			 * @description From the zones between the limits (torque/angle) or the rework rate. info = shown only, no alarm.
 			 * @enum {string}
@@ -1102,6 +1112,40 @@ export interface components {
 			rate: number | null;
 			/** Groups */
 			groups: components['schemas']['GroupRateOut'][];
+		};
+		/**
+		 * GroupOut
+		 * @description A carrier or variant with clearly more reworked cases than the rest (a hint, not a cause).
+		 */
+		GroupOut: {
+			/**
+			 * Field
+			 * @enum {string}
+			 */
+			field: 'fixture_carrier' | 'product_variant';
+			/** Value */
+			value: string;
+			/**
+			 * Events
+			 * @description Reworked cases of the group.
+			 */
+			events: number;
+			/**
+			 * N
+			 * @description Cases of the group.
+			 */
+			n: number;
+			/** Rate */
+			rate: number;
+			/**
+			 * Others Events
+			 * @description Reworked cases of all other groups, same screw points and period.
+			 */
+			others_events: number;
+			/** Others N */
+			others_n: number;
+			/** Others Rate */
+			others_rate: number;
 		};
 		/** GroupRateOut */
 		GroupRateOut: {
@@ -1181,10 +1225,10 @@ export interface components {
 			 * Field
 			 * @enum {string}
 			 */
-			field: 'station_plc' | 'description' | 'product_variant' | 'fixture_carrier';
+			field: 'station_plc' | 'description';
 			/**
 			 * Values
-			 * @description Values in the new data that the reference never had.
+			 * @description Master data in the new data that the reference never had.
 			 */
 			values: string[];
 		};

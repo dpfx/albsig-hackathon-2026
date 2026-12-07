@@ -145,9 +145,11 @@ def test_unknown_alarm_returns_404(client, db):
     assert response.json()["detail"]["code"] == "alarm_not_found"
 
 
-def test_alarm_detail_lists_data_facts_as_possible_influences(client, db):
-    # Mögliche Einflussfaktoren = Fakten aus den Daten, keine Ursachen: Stammdaten oder Varianten,
-    # die es in der Referenz nicht gab (vgl. B13 Stammdatenwechsel).
+def test_alarm_detail_lists_master_data_changes_as_possible_influences(client, db):
+    # Mögliche Einflussfaktoren = Fakten aus den Daten, keine Ursachen: Stammdaten, die es in der
+    # Referenz nicht gab (vgl. B13 Stammdatenwechsel). New variants and carriers are no longer
+    # listed (real data: about 250 new variants); conspicuous groups by rate replace them
+    # (tests/test_conspicuous_groups.py).
     add_reference(db)
     add_wave(db, 1, 3, 58.0, 62.0, description="New joint", variant="FS-NEW-01")
     client.post("/api/alarms/evaluate")
@@ -155,9 +157,7 @@ def test_alarm_detail_lists_data_facts_as_possible_influences(client, db):
 
     detail = client.get(f"/api/alarms/{alarm_id}").json()
 
-    assert {"field": "description", "values": ["New joint"]} in detail["influences"]
-    assert {"field": "product_variant", "values": ["FS-NEW-01"]} in detail["influences"]
-    assert all(i["field"] != "fixture_carrier" for i in detail["influences"])
+    assert detail["influences"] == [{"field": "description", "values": ["New joint"]}]
 
 
 def test_alarm_detail_lists_other_limits_in_the_new_data(client, db):
