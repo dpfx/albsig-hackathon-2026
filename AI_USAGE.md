@@ -24,6 +24,7 @@
 | Architektur · Codeerzeugung | Redis-Cache je Datenstand und Filter, `/api/filters` | `cache.py`, Listener mit fester Reihenfolge | | Gemessen `/api/kpi` 1,7 s → 4 ms; ohne Redis rechnet die API direkt. Nachteil akzeptiert: Import-Antwort ca. 7 s länger |
 | Architektur · Codeerzeugung | Schweregrad aus Zonen zwischen Min/Max (Idee des Entwicklers) | `zones.py`, `/api/zone-settings` | | Winkel-Mitte = August-Median statt Mitte der Grenzen (sonst A-FS-7 dauerhaft Warnung); erzeugte Migration bereinigt |
 | Codeerzeugung | Frontend: eine Monitoring-Seite mit gemeinsamem Zeitverlauf, KPI-Zeile, Alarmliste und -detail (ECharts) | `chartOption.ts`, Komponenten | | Vorgaben des Entwicklers: altes Frontend verworfen, eckige Formen, keine Erklärtexte. Nach Browser-Prüfung überarbeitet (Mindesthöhen, gruppierte Auswahl) |
+| Analyseideen · Codeerzeugung · Tests | Endstand bis Welle 6: alle Daten auf Auffälligkeiten untersucht, Erkennung und Performance überarbeitet, Befundliste und Datenstand im Frontend, Demo-Ablauf und Folien | Referenz je Programm, Werkstückträger-Vergleich (Binomialtest), Befunde „IO trotz NIO-Messung“, alle Endpunkte < 1 s | | Eigener Drift-Detektor nach Messung an echten Daten verworfen (nur vereinzelte oder doppelte Treffer) |
 
 Kategorien laut Aufgabenstellung: Architektur- und Lösungsvarianten · Codeerzeugung und Refactoring ·
 Fehlersuche und Tests · Dokumentation · Unterstützung bei Analyseideen · sprachliche Erklärung von Ergebnissen

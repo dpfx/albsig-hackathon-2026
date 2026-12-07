@@ -27,6 +27,7 @@ export function findingsOf(alarm: Alarm): Finding[] {
 			onset_started: alarm.onset_started,
 			onset_detected: alarm.onset_detected,
 			periods: null,
+			context: {},
 			details: alarm.details
 		}
 	];
@@ -35,7 +36,8 @@ export function findingsOf(alarm: Alarm): Finding[] {
 const kindTexts: Record<Alarm['kind'], () => string> = {
 	mean_shift: m.alarm_kind_mean_shift,
 	spread_increase: m.alarm_kind_spread_increase,
-	rework_increase: m.alarm_kind_rework_increase
+	rework_increase: m.alarm_kind_rework_increase,
+	carrier_anomaly: m.alarm_kind_carrier_anomaly
 };
 
 const metricTexts: Record<Alarm['metric'], () => string> = {
@@ -47,6 +49,14 @@ const metricTexts: Record<Alarm['metric'], () => string> = {
 export const severityTexts: Record<Severity, () => string> = {
 	critical: m.severity_critical,
 	warning: m.severity_warning
+};
+
+/** Zone of a finding's level between the technical limits (backend: app/services/zones.py). */
+export const zoneTexts: Record<NonNullable<Finding['zone']>, () => string> = {
+	normal: m.zone_normal,
+	info: m.zone_info,
+	warning: m.zone_warning,
+	critical: m.zone_critical
 };
 
 export const statusTexts: Record<AlarmStatus, () => string> = {
@@ -61,9 +71,15 @@ export function severitySymbol(alarm: Pick<Alarm, 'severity' | 'status'>): strin
 	return alarm.severity === 'critical' ? '▲' : '●';
 }
 
-/** "Streuungszunahme · Drehmoment" or "Mittelwertverschiebung · Drehwinkel ↑" (an alarm's
- * title is the title of its headline finding). */
-export function alarmTitle(item: Pick<Finding, 'kind' | 'metric' | 'direction'>): string {
+/** "Streuungszunahme · Drehmoment", "Mittelwertverschiebung · Drehwinkel ↑" or "Auffälliger
+ * Werkstückträger 230" (an alarm's title is the title of its headline finding). */
+export function alarmTitle(
+	item: Pick<Finding, 'kind' | 'metric' | 'direction'> & { context?: Finding['context'] }
+): string {
+	if (item.kind === 'carrier_anomaly') {
+		const carrier = item.context?.fixture_carrier;
+		return carrier ? m.alarm_kind_carrier_anomaly_of({ carrier }) : kindTexts.carrier_anomaly();
+	}
 	if (item.kind === 'rework_increase') return kindTexts.rework_increase();
 	const arrow = item.kind === 'mean_shift' ? (item.direction > 0 ? ' ↑' : ' ↓') : '';
 	return `${kindTexts[item.kind]()} · ${metricTexts[item.metric]()}${arrow}`;

@@ -230,6 +230,20 @@ class ZoneSettingUpdate(BaseModel):
         return self
 
 
+class ProgramSegmentOut(BaseModel):
+    """Days in a row on which one screw program (limit set) ran most."""
+
+    period_from: date
+    period_to: date
+    limits: Limits
+    reference: StatsOut = Field(description="Reference of this program (see reference_kind).")
+    reference_kind: Literal["reference", "program_start"] = Field(
+        description="August data of the same program, or the program's first 7 production days / 30 values."
+    )
+    band: Band | None = Field(description="Reference mean ± 2 s of this program; null without s.")
+    zones: ZoneLines
+
+
 class ProcessTimeseries(BaseModel):
     """Torque or angle of one screw point over time. Measurements: first attempts with plc_status I."""
 
@@ -241,25 +255,66 @@ class ProcessTimeseries(BaseModel):
     band: Band | None = Field(
         description="Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s."
     )
-    points: list[ProcessPoint]
+    points: list[ProcessPoint] = Field(
+        description="Per period the measurements of the program that ran most that day (see segments)."
+    )
+    segments: list[ProgramSegmentOut] = Field(
+        default_factory=list,
+        description="Program runs in time order, each with its own limits, zones and reference band "
+        "(a program change, e.g. A-FS-7/8 on 06./07.10., starts a new segment).",
+    )
+    hidden_n: int = Field(
+        default=0, description="Measurements not drawn: on their day another program ran more often."
+    )
     other_programs: list[OtherProgram] = Field(
-        description="Measurements with other limits (another screw program), left out of points."
+        description="Measurements with limits other than the reference program (another screw program)."
     )
     zones: ZoneLines | None = Field(description="Zone lines for the chart; null without limits.")
 
 
+class GroupOut(BaseModel):
+    """A carrier or variant with clearly more reworked cases than the rest (a hint, not a cause)."""
+
+    field: Literal["fixture_carrier", "product_variant"]
+    value: str
+    events: int = Field(description="Reworked cases of the group.")
+    n: int = Field(description="Cases of the group.")
+    rate: float
+    others_events: int = Field(description="Reworked cases of all other groups, same screw points and period.")
+    others_n: int
+    others_rate: float
+
+
 class OnsetOut(BaseModel):
-    started: date = Field(description="First day of the current deviating run (estimated start).")
-    detected: date = Field(description="Latest day of the run (when it was detected).")
-    periods: int
+    started: date = Field(description="First day of the episode (estimated start).")
+    detected: date = Field(description="Latest deviating day of the episode.")
+    periods: int = Field(description="Deviating days in the episode.")
+    ongoing: bool = Field(default=True, description="The latest day with enough cases still deviates.")
 
 
 class FindingOut(BaseModel):
     """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
 
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: Literal[
+        "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok", "ok_outside_limits"
+    ]
     group: str = Field(description="Screw point.")
-    metric: Literal["torque", "angle", "rework"]
+    metric: Literal["torque", "angle", "rework", "program", "measurement"]
+    reference_kind: Literal["reference", "program_start"] = Field(
+        default="reference",
+        description="Compared with the August data of the same program, or (program_start) with the first "
+        "7 production days / 30 measurements of a program that August did not run.",
+    )
+    context: dict[str, str] = Field(
+        default_factory=dict,
+        description="What it concerns beyond the screw point, e.g. {\"fixture_carrier\": \"230\"} (carrier_anomaly).",
+    )
+    product_ids: list[str] = Field(default_factory=list, description="Products to check (contradictory_ok, ok_outside_limits).")
+    groups: list[GroupOut] = Field(
+        default_factory=list,
+        description="rework_increase: carriers/variants with clearly more reworked cases since the onset "
+        "(exact binomial test against the other cases, p < 1e-6, >= 4 cases, >= 2 times their rate).",
+    )
     severity: Literal["info", "warning", "critical"] = Field(
         description="From the zones between the limits (torque/angle) or the rework rate. "
         "info = shown only, no alarm."
@@ -270,8 +325,17 @@ class FindingOut(BaseModel):
     params: dict[str, float | int | None] = Field(
         description="mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. "
         "spread_increase: ratio, reference_stddev/_n, current_stddev/_n. "
+        "program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, "
+        "share (of the cases since the change), replaces (1 = the old program no longer runs). "
         "rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since "
-        "the onset, factor, reason_<code> = reworked cases per reason since the onset."
+        "the onset, factor, reason_<code> = reworked cases per reason since the onset. "
+        "carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, "
+        "others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, "
+        "smallest of the episode's windows), window_days, reason_<code>. "
+        "contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag "
+        "NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg. "
+        "ok_outside_limits (metric torque/angle): events = screw cases with an OK row (plc I, flag 00) whose "
+        "value lies outside its own limits, n = screw cases of the point, value/min/max = the most extreme one."
     )
     onset: OnsetOut | None = Field(
         description="Current run of deviating days: estimated start and latest day; null if over."
@@ -320,7 +384,7 @@ class FilterOptions(BaseModel):
 class AlarmFindingOut(BaseModel):
     """One finding bundled into an alarm (same kind, metric and direction at the station)."""
 
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase", "carrier_anomaly"]
     metric: Literal["torque", "angle", "rework"]
     direction: int
     severity: Literal["warning", "critical"]
@@ -328,6 +392,8 @@ class AlarmFindingOut(BaseModel):
     onset_started: date | None
     onset_detected: date | None
     periods: int | None = Field(description="Deviating days in a row (null for older alarms).")
+    ongoing: bool | None = Field(default=None, description="Episode still going on (null for older alarms).")
+    context: dict[str, str] = Field(default_factory=dict, description="E.g. {\"fixture_carrier\": \"230\"}.")
     zone: Literal["normal", "info", "warning", "critical"] | None = None
     details: dict[str, dict[str, float | int | None]]
 
@@ -338,7 +404,7 @@ class AlarmOut(OrmModel):
     (the most important one, first in `findings`)."""
 
     id: int
-    kind: Literal["mean_shift", "spread_increase", "rework_increase"]
+    kind: Literal["mean_shift", "spread_increase", "rework_increase", "carrier_anomaly"]
     metric: Literal["torque", "angle", "rework"]
     station: str
     direction: int = Field(description="+1 rising, -1 falling (spread increase: always +1).")
@@ -371,8 +437,8 @@ class AlarmOut(OrmModel):
 
 
 class Influence(BaseModel):
-    field: Literal["station_plc", "description", "product_variant", "fixture_carrier"]
-    values: list[str] = Field(description="Values in the new data that the reference never had.")
+    field: Literal["station_plc", "description"]
+    values: list[str] = Field(description="Master data in the new data that the reference never had.")
 
 
 class AlarmOtherProgram(OtherProgram):
@@ -382,6 +448,10 @@ class AlarmOtherProgram(OtherProgram):
 class AlarmDetailOut(AlarmOut):
     influences: list[Influence] = Field(
         description="Possible influences: facts from the data, not causes (e.g. master-data change)."
+    )
+    groups: list[GroupOut] = Field(
+        default_factory=list,
+        description="Carriers/variants with clearly more reworked cases in the alarm's period and screw points."
     )
     other_programs: list[AlarmOtherProgram] = Field(
         description="New measurements of these screw points with other limits than the reference "
@@ -398,6 +468,9 @@ class EvaluationOut(BaseModel):
     updated: int
     resolved: int
     active: int = Field(description="Open or acknowledged alarms after this evaluation.")
+    recorded: int = Field(
+        default=0, description="Past episodes (began and ended in the new data) stored as resolved alarms, no message."
+    )
     escalated: int = Field(description="Ongoing alarms that rose from warning to critical.")
     notifications_sent: int = Field(description="Messages sent for new alarms (all channels).")
     notification_errors: int = Field(description="Messages that failed; see the backend log.")

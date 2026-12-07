@@ -1,6 +1,14 @@
 <script lang="ts">
-	import { type Finding, alarmTitle, findingsOf, reasonText, statusTexts } from '#lib/alarms.ts';
+	import {
+		type Finding,
+		alarmTitle,
+		findingsOf,
+		reasonText,
+		statusTexts,
+		zoneTexts
+	} from '#lib/alarms.ts';
 	import type { Schemas } from '#lib/api.ts';
+	import { groupText } from '#lib/findings.ts';
 	import { formatDate, formatDateTime, formatInt, formatNumber, formatRate } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import SeverityTag from './SeverityTag.svelte';
@@ -31,9 +39,7 @@
 
 	const influenceTexts: Record<Schemas['Influence']['field'], () => string> = {
 		station_plc: m.influence_station_plc,
-		description: m.influence_description,
-		product_variant: m.influence_product_variant,
-		fixture_carrier: m.influence_fixture_carrier
+		description: m.influence_description
 	};
 
 	function unitOf(finding: Finding): string {
@@ -71,6 +77,12 @@
 				events: formatInt(events),
 				n: formatInt(n)
 			});
+		if (finding.kind === 'carrier_anomaly')
+			return [
+				[m.alarm_carrier_rate(), rate(p.rate, p.events, p.n)],
+				[m.alarm_others_rate(), rate(p.others_rate, p.others_events, p.others_n)],
+				[m.alarm_factor(), `${formatNumber(p.factor, 1)} ×`]
+			];
 		return [
 			[m.alarm_reference_rate(), rate(p.reference_rate, p.reference_events, p.reference_n)],
 			[m.alarm_current_rate(), rate(p.current_rate, p.current_events, p.current_n)],
@@ -117,7 +129,7 @@
 			<SeverityTag {alarm} />
 			<span class="text-caption text-muted tabular-nums">#{alarm.id}</span>
 		</div>
-		<h2 class="text-panel leading-snug font-semibold">{alarmTitle(alarm)}</h2>
+		<h2 class="text-panel leading-snug font-semibold">{alarmTitle(findings[0])}</h2>
 	</header>
 
 	<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -154,6 +166,9 @@
 				<div class="mt-0.5 flex items-start gap-2">
 					<p class="min-w-0 flex-1 text-caption text-ink-2 tabular-nums">
 						{finding.screw_point_ids.join(', ')} · {period(finding)}
+						{#if finding.zone}
+							· {m.alarm_zone({ zone: zoneTexts[finding.zone]() })}
+						{/if}
 					</p>
 					<button
 						type="button"
@@ -187,6 +202,23 @@
 				{/each}
 			</article>
 		{/each}
+	</section>
+
+	<section>
+		<h3
+			class="mb-1 border-b border-line pb-1 text-caption font-semibold tracking-wide text-ink-2 uppercase"
+		>
+			{m.alarm_groups()}
+		</h3>
+		{#if alarm.groups?.length}
+			<ul class="space-y-1 tabular-nums">
+				{#each alarm.groups as group (group.field + group.value)}
+					<li>{groupText(group)}</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-muted">{m.alarm_groups_none()}</p>
+		{/if}
 	</section>
 
 	<section>

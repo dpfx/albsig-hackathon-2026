@@ -54,6 +54,28 @@ def test_process_timeseries_leaves_out_nio_first_attempts(client, db):
     assert body["points"][0]["mean"] == 45
 
 
+def test_process_timeseries_leaves_out_plc_ok_rows_whose_flags_both_say_nok(client, db):
+    # Real data (05.10., A-FS-7): plc I, 0 Nm / 0°, torque_status and angle_status 01. No usable
+    # measurement; it once raised a false spread alarm (0.81 instead of 0.047 Nm).
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), torque=12.0)
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), torque=0.0, angle=0.0, first_flags=("01", "01"))
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "torque"}).json()
+
+    assert body["points"][0]["n"] == 1
+    assert body["points"][0]["mean"] == 12.0
+
+
+def test_a_single_nok_flag_keeps_the_measured_value(client, db):
+    # B9: angle 9.5° below the 10° limit, angle_status 01, torque fine: a real (low) measurement.
+    add_case(db, product_id="P1", timestamp=datetime(2026, 8, 3, 8), angle=45)
+    add_case(db, product_id="P2", timestamp=datetime(2026, 8, 3, 9), angle=9.5, first_flags=("00", "01"))
+
+    body = client.get("/api/process/timeseries", params={"screw_point_id": "A-FS-8", "metric": "angle"}).json()
+
+    assert body["points"][0]["n"] == 2
+
+
 def test_process_timeseries_needs_a_screw_point(client, db):
     assert client.get("/api/process/timeseries", params={"metric": "angle"}).status_code == 422
 
@@ -73,7 +95,7 @@ def test_findings_report_a_mean_shift_with_its_onset(client, db):
     assert finding["params"]["delta_sd"] == pytest.approx(15 / 5.085, abs=0.01)
     assert finding["params"]["reference_n"] == 30
     assert finding["params"]["current_n"] == 30
-    assert finding["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3}
+    assert finding["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3, "ongoing": True}
 
 
 def test_findings_are_empty_when_nothing_changed(client, db):
@@ -96,14 +118,14 @@ def test_findings_report_a_spread_increase(client, db):
     findings = client.get("/api/findings").json()
 
     assert [(f["kind"], f["severity"]) for f in findings] == [("spread_increase", "critical")]
-    assert findings[0]["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3}
+    assert findings[0]["onset"] == {"started": "2026-09-01", "detected": "2026-09-03", "periods": 3, "ongoing": True}
 
 
 def add_other_program(db, n=3):
     """Like 09.09. in wave 1: a few products with other limits (110-145 Nm) and torque near 120."""
     for i in range(n):
         add_case(
-            db, product_id=f"X{i}", timestamp=datetime(2026, 9, 2, 9, i), torque=120.0 + i,
+            db, product_id=f"X{i}", timestamp=datetime(2026, 9, 2, 9, i), torque=120.0 + i, angle=90.0,
             torque_limits=(110, 145), angle_limits=(75, 105), batch="wave_1",
         )
 
@@ -162,6 +184,6 @@ def test_a_recent_shift_is_not_diluted_by_many_normal_days(client, db):
 
     [finding] = [f for f in client.get("/api/findings").json() if f["kind"] == "mean_shift"]
 
-    assert finding["onset"] == {"started": "2026-09-13", "detected": "2026-09-15", "periods": 3}
+    assert finding["onset"] == {"started": "2026-09-13", "detected": "2026-09-15", "periods": 3, "ongoing": True}
     assert finding["params"]["current_n"] == 30  # only the deviating days
     assert finding["params"]["current_mean"] == 52

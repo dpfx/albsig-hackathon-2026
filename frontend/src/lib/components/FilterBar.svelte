@@ -8,7 +8,7 @@
 		severityTexts
 	} from '#lib/alarms.ts';
 	import type { Schemas } from '#lib/api.ts';
-	import { formatInt } from '#lib/format.ts';
+	import { formatDate, formatInt } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	// All filters of the monitoring page in one row. The time range is shown here and in the
@@ -37,18 +37,41 @@
 		from: string;
 		to: string;
 		onrange: (from: string, to: string) => void;
-		/** Last n days of the data; null = everything. */
-		onpreset: (days: number | null) => void;
+		/** 'since_reference' = all new data after the reference; a number = last n days;
+		 * null = everything. */
+		onpreset: (preset: 'since_reference' | number | null) => void;
 		onreset: () => void;
 		canReset: boolean;
 	} = $props();
 
-	const presets = [
+	const presets: { days: 'since_reference' | number | null; label: string; title: string }[] = [
+		{
+			days: 'since_reference',
+			label: m.filter_preset_since_reference(),
+			title: m.filter_preset_since_reference_title()
+		},
 		{ days: 28, label: m.filter_preset_4w(), title: m.filter_preset_4w_title() },
 		{ days: 91, label: m.filter_preset_3m(), title: m.filter_preset_3m_title() },
-		{ days: 365, label: m.filter_preset_1y(), title: m.filter_preset_1y_title() },
 		{ days: null, label: m.filter_preset_all(), title: m.filter_preset_all_title() }
 	];
+
+	/** One entry per delivery (GET /api/filters → batches): the reference and the data waves. */
+	const deliveries = $derived.by(() => {
+		const referenceFrom = options.reference_period?.period_from;
+		let wave = 0;
+		return options.batches.map((batch) => {
+			const period = `${formatDate(batch.period_from)} – ${formatDate(batch.period_to)}`;
+			const isReference = batch.period_from === referenceFrom;
+			if (!isReference) wave += 1;
+			return {
+				from: batch.period_from.slice(0, 10),
+				to: batch.period_to.slice(0, 10),
+				label: isReference
+					? m.filter_delivery_reference({ period })
+					: m.filter_delivery_wave({ wave, period })
+			};
+		});
+	});
 
 	const minDay = $derived(options.period?.period_from.slice(0, 10));
 	const maxDay = $derived(options.period?.period_to.slice(0, 10));
@@ -84,7 +107,7 @@
 </script>
 
 <div
-	class="flex items-center gap-3 border-b border-line bg-surface-2 px-3 py-1.5"
+	class="flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5"
 	role="group"
 	aria-label={m.filter_label()}
 >
@@ -101,6 +124,21 @@
 			</button>
 		{/each}
 	</div>
+	<select
+		class="control w-32 shrink-0"
+		aria-label={m.filter_delivery()}
+		value=""
+		onchange={(e) => {
+			const delivery = deliveries[Number(e.currentTarget.value)];
+			if (delivery) onrange(delivery.from, delivery.to);
+			e.currentTarget.value = '';
+		}}
+	>
+		<option value="" disabled>{m.filter_delivery()}</option>
+		{#each deliveries as delivery, i (i)}
+			<option value={i}>{delivery.label}</option>
+		{/each}
+	</select>
 	<div class="flex shrink-0 items-center gap-1">
 		<input
 			type="date"
@@ -144,7 +182,7 @@
 	<span class="h-6 w-px bg-line" aria-hidden="true"></span>
 
 	<select
-		class={['control max-w-56 min-w-28 flex-1 basis-0', screwPoint && 'border-ink font-semibold']}
+		class={['control max-w-56 min-w-28 flex-1 basis-0', screwPoint && 'border-ink']}
 		aria-label={m.filter_screw_point()}
 		bind:value={screwPoint}
 	>
@@ -159,7 +197,7 @@
 	</select>
 
 	<select
-		class={['control max-w-56 min-w-28 flex-1 basis-0', variant && 'border-ink font-semibold']}
+		class={['control max-w-56 min-w-28 flex-1 basis-0', variant && 'border-ink']}
 		aria-label={m.filter_variant()}
 		bind:value={variant}
 	>
@@ -172,7 +210,7 @@
 	</select>
 
 	<select
-		class={['control max-w-56 min-w-28 flex-1 basis-0', carrier && 'border-ink font-semibold']}
+		class={['control max-w-56 min-w-28 flex-1 basis-0', carrier && 'border-ink']}
 		aria-label={m.filter_carrier()}
 		bind:value={carrier}
 	>

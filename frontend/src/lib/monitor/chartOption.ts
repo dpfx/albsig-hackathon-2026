@@ -3,6 +3,7 @@ import {
 	type Alarm,
 	type Finding,
 	findingsOf,
+	metricText,
 	severitySymbol,
 	severityTexts,
 	statusTexts
@@ -16,6 +17,7 @@ import {
 	formatRate,
 	isoWeek
 } from '#lib/format.ts';
+import { findingKey } from '#lib/findings.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { COLORS, type PanelKey, type Visibility } from './series.ts';
@@ -35,6 +37,7 @@ import { COLORS, type PanelKey, type Visibility } from './series.ts';
 type KpiPoint = Schemas['KpiPoint'];
 type KpiValues = Schemas['KpiValues'];
 type Process = Schemas['ProcessTimeseries'];
+type Segment = Schemas['ProgramSegmentOut'];
 type Obj = Record<string, unknown>;
 
 export interface ChartInput {
@@ -51,10 +54,16 @@ export interface ChartInput {
 	torque: Process | undefined;
 	angle: Process | undefined;
 	alarms: Alarm[];
+	/** All findings of the new data (GET /api/findings), incl. "info" that never becomes an alarm. */
+	findings: Schemas['FindingOut'][];
 	screwPoint: string | null;
+	/** Selection shown in every panel title, e.g. "A-FS-21 · WT 230". */
+	scope: string;
 	referencePeriod: [number, number] | null;
 	visible: Visibility;
 	selectedAlarmId: number | null;
+	/** Finding chosen in the findings list (findingKey): only it is marked, also inside an alarm. */
+	selectedFinding: string | null;
 }
 
 /** Share of the free height and minimum height in px per panel. */
@@ -233,7 +242,8 @@ function addQuality(ctx: PanelContext) {
 				{
 					color: COLORS.ink,
 					symbol: 'rect',
-					shown
+					shown,
+					maxGap: maxGapOf(input.granularity)
 				}
 			)
 		);
@@ -245,7 +255,13 @@ function addQuality(ctx: PanelContext) {
 				index,
 				right,
 				kpi.map((p) => at(p, pct(p.rework_rate))),
-				{ color: COLORS.brand, width: 2, symbol: 'rect', shown }
+				{
+					color: COLORS.brand,
+					width: 2,
+					symbol: 'rect',
+					shown,
+					maxGap: maxGapOf(input.granularity)
+				}
 			)
 		);
 	ctx.units.fttq = { unit: '%', digits: 2 };
@@ -254,7 +270,7 @@ function addQuality(ctx: PanelContext) {
 	if (ref && v.fttq && ref.fttq != null)
 		ctx.series.push(
 			helperSeries('ref-fttq', index, left, {
-				markLine: refLine(pct(ref.fttq)!, COLORS.ink, formatRate(ref.fttq), 'insideStartTop')
+				markLine: refLine(pct(ref.fttq)!, COLORS.ink, formatRate(ref.fttq), 'insideStartBottom')
 			})
 		);
 	if (ref && v.rework && ref.rework_rate != null)
@@ -269,7 +285,9 @@ function addQuality(ctx: PanelContext) {
 			})
 		);
 
-	addContextAreas(ctx, right, (finding) => finding.metric === 'rework');
+	// Without a selected screw point the quality panel is the overview: it also marks the active
+	// torque/angle alarms of all screw points (their own panels need a screw point).
+	addContextAreas(ctx, right, (finding) => finding.metric === 'rework', input.screwPoint === null);
 }
 
 function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle') {
@@ -278,16 +296,38 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 	const showMean = v[`${metric}_mean`];
 	const showMedian = v[`${metric}_median`];
 	const showBand = v[`${metric}_band`];
+	const showSpread = v[`${metric}_spread`];
 	const showLimits = v[`${metric}_limits`];
+	const showZones = v[`${metric}_zones`];
 	const y = ctx.yAxes.length;
 
+	// Every program run has its own limits, zones and reference (backend: segments); after a
+	// program change (A-FS-7/8 on 07.10.) the lines continue with the new program's values.
+	// Cut to the visible window: ECharts drops a marked line with an end outside the axis range.
+	const segments = segmentsOf(data, input.extent)
+		.filter((seg) => seg.to >= input.window[0] && seg.from <= input.window[1])
+		.map((seg) => ({
+			...seg,
+			from: Math.max(seg.from, input.window[0]),
+			to: Math.min(seg.to, input.window[1])
+		}));
+	// Torque and angle are never negative; mean − 2 s below 0 only says the values are not
+	// normally distributed (a few very high values raise s), so the band stops at 0.
+	const spreadOf = (p: Process['points'][number]) =>
+		p.mean != null && p.stddev != null
+			? [Math.max(p.mean - 2 * p.stddev, 0), p.mean + 2 * p.stddev]
+			: [null, null];
 	const values = inWindow(data.points, input.window, (p) => [
 		showMean ? p.mean : null,
-		showMedian ? p.median : null
+		showMedian ? p.median : null,
+		...(showSpread ? spreadOf(p) : [])
 	]);
-	if (showBand && data.band) values.push(data.band.lower, data.band.upper);
-	if (showBand) values.push(data.reference.mean);
-	if (showLimits && data.limits) values.push(data.limits.min, data.limits.max);
+	for (const { segment } of segments) {
+		if (showBand && segment.band) values.push(Math.max(segment.band.lower, 0), segment.band.upper);
+		if (showBand) values.push(segment.reference.mean);
+		if (showLimits) values.push(segment.limits.min, segment.limits.max);
+		if (showZones) values.push(segment.zones.info_low, segment.zones.info_high);
+	}
 	const name = metric === 'torque' ? m.chart_axis_torque() : m.chart_axis_angle();
 	ctx.yAxes.push(valueAxis(index, name, niceBounds(values), 'left', true));
 
@@ -305,7 +345,13 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				index,
 				y,
 				data.points.map((p) => at(p, p.mean)),
-				{ color: COLORS.brand, width: 2, symbol: 'rect', shown }
+				{
+					color: COLORS.brand,
+					width: 2,
+					symbol: 'rect',
+					shown,
+					maxGap: maxGapOf(input.granularity)
+				}
 			)
 		);
 	if (showMedian)
@@ -316,38 +362,114 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 				index,
 				y,
 				data.points.map((p) => at(p, p.median)),
-				{ color: COLORS.ink, dash: true, symbol: 'rect', shown }
+				{
+					color: COLORS.ink,
+					dash: true,
+					symbol: 'rect',
+					shown,
+					maxGap: maxGapOf(input.granularity)
+				}
 			)
 		);
+	if (showSpread) {
+		// Mean ± 2 s of each day as a band (two stacked lines: lower edge, then the width), to
+		// compare with the grey reference band ± 2 s. The tooltip shows s of the day.
+		const stack = {
+			stack: `${metric}-spread`,
+			symbol: 'none',
+			silent: true,
+			emphasis: { disabled: true }
+		};
+		ctx.series.push(
+			{
+				id: `${metric}-spread-low`,
+				type: 'line',
+				xAxisIndex: index,
+				yAxisIndex: y,
+				data: withGaps(
+					data.points.map((p) => [dayStart(p.period_start), spreadOf(p)[0], p.n]),
+					maxGapOf(input.granularity)
+				),
+				lineStyle: { opacity: 0 },
+				...stack
+			},
+			{
+				id: `${metric}-spread`,
+				name: m.chart_spread_s(),
+				type: 'line',
+				xAxisIndex: index,
+				yAxisIndex: y,
+				data: withGaps(
+					data.points.map((p) => {
+						const [low, high] = spreadOf(p);
+						return [
+							dayStart(p.period_start),
+							low == null || high == null ? null : high - low,
+							p.n,
+							p.stddev
+						];
+					}),
+					maxGapOf(input.granularity)
+				),
+				lineStyle: { opacity: 0 },
+				areaStyle: { color: hexAlpha(COLORS.brand, 0.22) },
+				itemStyle: { color: COLORS.brand },
+				...stack
+			}
+		);
+		ctx.units[`${metric}-spread`] = { unit: data.unit, digits: 2 };
+	}
 	ctx.units[`${metric}-mean`] = { unit: data.unit, digits: 2 };
 	ctx.units[`${metric}-median`] = { unit: data.unit, digits: 2 };
 
-	if (showBand && data.band) {
-		const reference = data.reference.mean;
+	const area = (seg: SegmentSpan, low: number, high: number, color?: string) => [
+		{ xAxis: seg.from, yAxis: low, ...(color ? { itemStyle: { color } } : {}) },
+		{ xAxis: seg.to, yAxis: high }
+	];
+	const line = (seg: SegmentSpan, value: number, label: Obj) => [
+		{ xAxis: seg.from, yAxis: value, label },
+		{ xAxis: seg.to, yAxis: value }
+	];
+
+	if (showBand) {
+		const color = COLORS.muted;
 		ctx.series.push(
 			helperSeries(`${metric}-band`, index, y, {
 				markArea: {
 					silent: true,
 					itemStyle: { color: 'rgba(106, 120, 132, 0.14)' },
-					data: [[{ yAxis: data.band.lower }, { yAxis: data.band.upper }]]
+					data: segments
+						.filter(({ segment }) => segment.band)
+						// Like the daily band: below 0 only means skewed values (A-FS-7 August: −6,97°).
+						.map((seg) => area(seg, Math.max(seg.segment.band!.lower, 0), seg.segment.band!.upper))
 				},
-				markLine:
-					reference == null
-						? undefined
-						: refLine(
-								reference,
-								COLORS.muted,
-								`${formatNumber(reference)} ${data.unit}`,
-								'insideStartTop'
-							)
+				markLine: {
+					silent: true,
+					symbol: 'none',
+					lineStyle: { type: [3, 3], width: 1, color },
+					data: segments
+						.filter(({ segment }) => segment.reference.mean != null)
+						.map((seg) =>
+							line(seg, seg.segment.reference.mean!, {
+								position: 'insideStartTop',
+								fontSize: 11,
+								color,
+								formatter: m.chart_reference_value({
+									value: `${formatNumber(seg.segment.reference.mean)} ${data.unit}`
+								})
+							})
+						)
+				}
 			})
 		);
 	}
 
-	if (showLimits && data.limits) {
-		const limitLine = (value: number, label: string, position: string) => ({
-			yAxis: value,
-			label: { formatter: `${label} ${formatNumber(value, 1)} ${data.unit}`, position }
+	if (showLimits) {
+		const label = (text: string, value: number, position: string) => ({
+			position,
+			color: COLORS.ink,
+			fontSize: 11,
+			formatter: `${text} ${formatNumber(value, 1)} ${data.unit}`
 		});
 		ctx.series.push(
 			helperSeries(`${metric}-limits`, index, y, {
@@ -355,11 +477,42 @@ function addProcess(ctx: PanelContext, data: Process, metric: 'torque' | 'angle'
 					silent: true,
 					symbol: 'none',
 					lineStyle: { color: COLORS.ink, type: [6, 3], width: 1 },
-					label: { color: COLORS.ink, fontSize: 11 },
-					data: [
-						limitLine(data.limits.min, m.chart_limit_min(), 'insideEndBottom'),
-						limitLine(data.limits.max, m.chart_limit_max(), 'insideEndTop')
-					]
+					data: segments.flatMap((seg) => [
+						line(
+							seg,
+							seg.segment.limits.min,
+							label(m.chart_limit_min(), seg.segment.limits.min, 'insideEndBottom')
+						),
+						line(
+							seg,
+							seg.segment.limits.max,
+							label(m.chart_limit_max(), seg.segment.limits.max, 'insideEndTop')
+						)
+					])
+				}
+			})
+		);
+	}
+
+	if (showZones) {
+		// Zones between the limits (backend: app/services/zones.py): from the centre, info from
+		// info_pct and warning from warning_pct of the way to the limit; beyond the limit critical.
+		// Drawn in the status colours they stand for (info blue, warning yellow), very light.
+		const info = 'rgba(0, 99, 176, 0.07)';
+		const warning = 'rgba(255, 206, 10, 0.16)';
+		ctx.series.push(
+			helperSeries(`${metric}-zones`, index, y, {
+				markArea: {
+					silent: true,
+					data: segments.flatMap((seg) => {
+						const z = seg.segment.zones;
+						return [
+							area(seg, z.limit_low, z.warning_low, warning),
+							area(seg, z.warning_low, z.info_low, info),
+							area(seg, z.info_high, z.warning_high, info),
+							area(seg, z.warning_high, z.limit_high, warning)
+						];
+					})
 				}
 			})
 		);
@@ -417,7 +570,8 @@ function addVolume(ctx: PanelContext) {
 					width: 2,
 					dash: true,
 					symbol: 'triangle',
-					shown: countInWindow(kpi, input.window)
+					shown: countInWindow(kpi, input.window),
+					maxGap: maxGapOf(input.granularity)
 				}
 			)
 		);
@@ -445,7 +599,12 @@ function addVolume(ctx: PanelContext) {
  * metric, for the selected screw point (or all screw points for the rework rate), in the colour
  * of its own severity with symbol and text. The area's name carries alarm id and finding index.
  */
-function addContextAreas(ctx: PanelContext, y: number, ofPanel: (finding: Finding) => boolean) {
+function addContextAreas(
+	ctx: PanelContext,
+	y: number,
+	ofPanel: (finding: Finding) => boolean,
+	overview = false
+) {
 	const { input, index } = ctx;
 	if (input.visible.reference_period && input.referencePeriod) {
 		ctx.series.push(
@@ -459,16 +618,25 @@ function addContextAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 		);
 	}
 
+	addFindingAreas(ctx, y, ofPanel);
+
 	if (!input.visible.alarms) return;
 	const areas: Obj[][] = [];
 	for (const alarm of input.alarms) {
 		findingsOf(alarm).forEach((finding, i) => {
+			if (!finding.onset_started) return;
+			const selected = alarm.id === input.selectedAlarmId;
+			if (overview && finding.metric !== 'rework' && alarm.status !== 'resolved') {
+				// e.g. "▲ #4 Kritisch · A-FS-7 Drehmoment": where to look, a click opens it
+				const where = `${finding.screw_point_ids.join(', ')} ${metricText(finding.metric)}`;
+				areas.push(alarmArea(alarm, finding, i, selected, where));
+				return;
+			}
 			const forPoint =
 				input.screwPoint === null
 					? finding.metric === 'rework'
 					: finding.screw_point_ids.includes(input.screwPoint);
-			if (finding.onset_started && ofPanel(finding) && forPoint)
-				areas.push(alarmArea(alarm, finding, i, alarm.id === input.selectedAlarmId));
+			if (ofPanel(finding) && forPoint) areas.push(alarmArea(alarm, finding, i, selected));
 		});
 	}
 	if (!areas.length) return;
@@ -477,7 +645,88 @@ function addContextAreas(ctx: PanelContext, y: number, ofPanel: (finding: Findin
 	);
 }
 
-function alarmArea(alarm: Alarm, finding: Finding, i: number, selected: boolean): Obj[] {
+/**
+ * Findings that are not (yet) part of an alarm, e.g. "info" (a level between the info and the
+ * warning line) or a warning seen on one day only: drawn like alarms but lighter, in the colour
+ * of their severity, labelled "Befund". Not clickable (there is no alarm to open).
+ * A finding chosen in the findings list is the only one drawn, with a solid border, even if it
+ * belongs to an alarm. Program changes are marked in the torque and angle panels, contradictory
+ * OKs in the quality panel.
+ */
+function addFindingAreas(ctx: PanelContext, y: number, ofPanel: (finding: Finding) => boolean) {
+	const { input, index } = ctx;
+	if (!input.visible.findings) return;
+	const inAlarm = (f: Schemas['FindingOut']) =>
+		input.alarms.some((alarm) =>
+			findingsOf(alarm).some(
+				(a) => a.kind === f.kind && a.metric === f.metric && a.screw_point_ids.includes(f.group)
+			)
+		);
+	const panelsOfFinding = (f: Schemas['FindingOut']): Finding['metric'][] =>
+		f.metric === 'program'
+			? ['torque', 'angle']
+			: f.metric === 'measurement'
+				? ['rework']
+				: [f.metric];
+	// Program changes and implausible OKs span weeks or single days: marked only when chosen.
+	const onlyWhenSelected = (f: Schemas['FindingOut']) =>
+		f.metric === 'program' || f.metric === 'measurement' || f.kind === 'ok_outside_limits';
+	const selected = input.selectedFinding;
+	const areas = input.findings
+		.filter(
+			(f) =>
+				f.onset && (selected ? findingKey(f) === selected : !inAlarm(f) && !onlyWhenSelected(f))
+		)
+		.filter((f) =>
+			input.screwPoint === null ? f.metric === 'rework' : f.group === input.screwPoint
+		)
+		.filter((f) => panelsOfFinding(f).some((metric) => ofPanel({ metric } as Finding)))
+		.map((f) => {
+			const color =
+				f.severity === 'info'
+					? COLORS.info
+					: f.severity === 'critical'
+						? COLORS.critical
+						: COLORS.warning;
+			const text = f.severity === 'info' ? m.zone_info() : severityTexts[f.severity]();
+			return [
+				{
+					xAxis: dayStart(f.onset!.started),
+					itemStyle: {
+						color: hexAlpha(color, selected ? 0.12 : 0.08),
+						borderColor: color,
+						borderType: selected ? 'solid' : 'dashed',
+						borderWidth: selected ? 2 : 1
+					},
+					label: {
+						show: true,
+						// Top right when selected: the label of an alarm on the same days sits top left.
+						position: selected ? 'insideTopRight' : 'insideTopLeft',
+						formatter: selected
+							? m.chart_finding_selected({ severity: text })
+							: m.chart_finding_label({ severity: text }),
+						color: color === COLORS.warning ? COLORS.ink : '#FFFFFF',
+						backgroundColor: color,
+						padding: [2, 4],
+						fontSize: 11
+					}
+				},
+				{ xAxis: dayStart(f.onset!.detected) + DAY_MS }
+			];
+		});
+	if (!areas.length) return;
+	ctx.series.push(
+		helperSeries(`findings-${index}`, index, y, { markArea: { silent: true, data: areas } })
+	);
+}
+
+function alarmArea(
+	alarm: Alarm,
+	finding: Finding,
+	i: number,
+	selected: boolean,
+	where?: string
+): Obj[] {
 	const resolved = alarm.status === 'resolved';
 	const color = resolved
 		? COLORS.muted
@@ -486,6 +735,11 @@ function alarmArea(alarm: Alarm, finding: Finding, i: number, selected: boolean)
 			: COLORS.warning;
 	const state = resolved ? statusTexts.resolved() : severityTexts[finding.severity]();
 	const symbol = severitySymbol({ severity: finding.severity, status: alarm.status });
+	// A carrier finding inside an alarm says which carrier (alarm 9: WT 230 on 14.–20.10.).
+	const carrier = finding.context?.fixture_carrier;
+	const what = [where, carrier && m.compare_carrier({ value: carrier })]
+		.filter(Boolean)
+		.join(' · ');
 	return [
 		{
 			name: `${ALARM_PREFIX}${alarm.id}:${i}`,
@@ -498,7 +752,7 @@ function alarmArea(alarm: Alarm, finding: Finding, i: number, selected: boolean)
 			label: {
 				show: true,
 				position: 'insideTopLeft',
-				formatter: `${symbol} #${alarm.id} ${state}`,
+				formatter: `${symbol} #${alarm.id} ${state}${what ? ` · ${what}` : ''}`,
 				color: color === COLORS.warning ? COLORS.ink : '#FFFFFF',
 				backgroundColor: color,
 				padding: [2, 4],
@@ -577,6 +831,7 @@ function lineSeries(
 		dash?: boolean;
 		symbol: 'rect' | 'triangle';
 		shown: number;
+		maxGap: number;
 	}
 ): Obj {
 	return {
@@ -585,7 +840,7 @@ function lineSeries(
 		type: 'line',
 		xAxisIndex,
 		yAxisIndex,
-		data,
+		data: withGaps(data, style.maxGap),
 		connectNulls: false,
 		symbol: style.symbol,
 		symbolSize: style.symbol === 'triangle' ? 7 : 5,
@@ -599,6 +854,51 @@ function lineSeries(
 		itemStyle: { color: style.color },
 		emphasis: { disabled: true }
 	};
+}
+
+/** Longest distance between two points that a line still connects: in the day view Saturday →
+ * Monday (no production on Sundays), in the week view one week. */
+function maxGapOf(granularity: 'day' | 'week'): number {
+	return (granularity === 'week' ? 7 : 2) * DAY_MS;
+}
+
+/** Breaks a line where no data exists (real data: A-FS-8 has none on 02.–03.09. and 05.–07.09.):
+ * a straight line across those days would suggest values that were never measured. */
+function withGaps(rows: (number | null)[][], maxGap: number): (number | null)[][] {
+	const result: (number | null)[][] = [];
+	rows.forEach((row, i) => {
+		const previous = rows[i - 1];
+		if (previous && (row[0] as number) - (previous[0] as number) > maxGap)
+			result.push([((row[0] as number) + (previous[0] as number)) / 2, null]);
+		result.push(row);
+	});
+	return result;
+}
+
+interface SegmentSpan {
+	segment: Segment;
+	from: number;
+	to: number;
+}
+
+/** The program runs of a process series as time spans (ms); each one reaches to the start of
+ * the next, the last one to the end of the axis. */
+function segmentsOf(data: Process, extent: [number, number]): SegmentSpan[] {
+	const segments = data.segments ?? [];
+	return segments.map((segment, i) => ({
+		segment,
+		from: dayStart(segment.period_from),
+		to:
+			i === segments.length - 1
+				? Math.max(extent[1], dayStart(segment.period_to) + DAY_MS)
+				: dayStart(segments[i + 1].period_from)
+	}));
+}
+
+/** The program run at time t (the latest one that started before t). */
+function segmentAt(data: Process, extent: [number, number], t: number): Segment | undefined {
+	const spans = segmentsOf(data, extent);
+	return (spans.findLast((span) => span.from <= t) ?? spans[0])?.segment;
 }
 
 /** A series without data that only carries marked lines/areas (reference, limits, alarms). */
@@ -623,7 +923,7 @@ function refLine(value: number, color: string, text: string, position: string): 
 }
 
 function panelTitle(panel: PanelKey, input: ChartInput, gridTop: number): Obj {
-	const scope = input.screwPoint ?? m.chart_scope_all();
+	const scope = input.scope;
 	let title: string;
 	let detail = scope;
 	if (panel === 'quality') {
@@ -633,15 +933,19 @@ function panelTitle(panel: PanelKey, input: ChartInput, gridTop: number): Obj {
 	} else {
 		const data = (panel === 'torque' ? input.torque : input.angle)!;
 		title = panel === 'torque' ? m.chart_panel_torque() : m.chart_panel_angle();
-		const ref = data.reference;
-		detail = `${scope} · ${m.chart_reference_stats({
+		const current = segmentAt(data, input.extent, input.window[1]);
+		const ref = current?.reference ?? data.reference;
+		const stats =
+			current?.reference_kind === 'program_start'
+				? m.chart_program_start_stats
+				: m.chart_reference_stats;
+		detail = `${scope} · ${stats({
 			mean: formatNumber(ref.mean),
 			s: formatNumber(ref.stddev),
 			unit: data.unit,
 			n: formatInt(ref.n)
 		})}`;
-		const other = data.other_programs.reduce((sum, p) => sum + p.n, 0);
-		if (other > 0) detail += ` · ${m.chart_other_programs({ n: formatInt(other) })}`;
+		if (data.hidden_n) detail += ` · ${m.chart_other_programs({ n: formatInt(data.hidden_n) })}`;
 	}
 	return {
 		type: 'text',
@@ -669,7 +973,9 @@ function tooltip(
 		marker: string;
 		value: (number | null)[];
 	}[];
-	const points = list.filter((p) => Array.isArray(p.value) && p.value[1] != null);
+	const points = list.filter(
+		(p) => Array.isArray(p.value) && p.value[1] != null && !p.seriesId.endsWith('-spread-low')
+	);
 	if (!points.length) return '';
 	const t = points[0].value[0] as number;
 	const header =
@@ -678,7 +984,9 @@ function tooltip(
 			: formatDate(t);
 	const rows = points.map((p) => {
 		const unit = units[p.seriesId] ?? { unit: '', digits: 2 };
-		const value = `${formatNumber(p.value[1], unit.digits)}${unit.unit ? ` ${unit.unit}` : ''}`;
+		// The spread band carries s of the day as the fourth value (its second is the band width).
+		const shown = p.seriesId.endsWith('-spread') ? p.value[3] : p.value[1];
+		const value = `${formatNumber(shown, unit.digits)}${unit.unit ? ` ${unit.unit}` : ''}`;
 		return (
 			`<div style="display:flex;gap:12px;justify-content:space-between">` +
 			`<span>${p.marker}${p.seriesName}</span>` +

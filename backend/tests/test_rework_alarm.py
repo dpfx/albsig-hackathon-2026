@@ -41,7 +41,7 @@ def test_rising_rework_rate_is_a_finding_with_onset_and_reasons(client, db):
     assert [f["group"] for f in findings] == ["A-FS-21", "A-FS-22"]
     finding = findings[0]
     assert (finding["metric"], finding["severity"]) == ("rework", "critical")
-    assert finding["onset"] == {"started": "2026-09-17", "detected": "2026-09-18", "periods": 2}
+    assert finding["onset"] == {"started": "2026-09-17", "detected": "2026-09-18", "periods": 2, "ongoing": True}
     assert finding["params"]["current_events"] == 18
     assert finding["params"]["current_n"] == 80
     assert finding["params"]["reference_rate"] == 0.03

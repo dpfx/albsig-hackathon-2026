@@ -233,9 +233,10 @@ export interface paths {
 		 * Get Process Timeseries
 		 * @description Torque or angle of one screw point per day/week, with limits and the August reference band.
 		 *
-		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11),
-		 *     and only measurements with the reference program (same limits as in August). Measurements
-		 *     with other limits are listed in `other_programs` instead (Lernleitfaden 05: same program).
+		 *     Only first attempts with plc_status I count (NIO placeholders such as 999.99° stay out, B11).
+		 *     Per day only the program that ran most that day is drawn (Lernleitfaden 05: same program);
+		 *     `segments` gives each program run its own limits, zones and reference band. limits/band/zones
+		 *     on the top level belong to the reference program (August).
 		 */
 		get: operations['get_process_timeseries_api_process_timeseries_get'];
 		put?: never;
@@ -482,7 +483,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase' | 'carrier_anomaly';
 			/**
 			 * Metric
 			 * @enum {string}
@@ -559,6 +560,11 @@ export interface components {
 			 */
 			influences: components['schemas']['Influence'][];
 			/**
+			 * Groups
+			 * @description Carriers/variants with clearly more reworked cases in the alarm's period and screw points.
+			 */
+			groups?: components['schemas']['GroupOut'][];
+			/**
 			 * Other Programs
 			 * @description New measurements of these screw points with other limits than the reference (another screw program); they are not part of the comparison.
 			 */
@@ -578,7 +584,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase' | 'carrier_anomaly';
 			/**
 			 * Metric
 			 * @enum {string}
@@ -602,6 +608,18 @@ export interface components {
 			 * @description Deviating days in a row (null for older alarms).
 			 */
 			periods: number | null;
+			/**
+			 * Ongoing
+			 * @description Episode still going on (null for older alarms).
+			 */
+			ongoing?: boolean | null;
+			/**
+			 * Context
+			 * @description E.g. {"fixture_carrier": "230"}.
+			 */
+			context?: {
+				[key: string]: string;
+			};
 			/** Zone */
 			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/** Details */
@@ -649,7 +667,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind: 'mean_shift' | 'spread_increase' | 'rework_increase' | 'carrier_anomaly';
 			/**
 			 * Metric
 			 * @enum {string}
@@ -933,6 +951,12 @@ export interface components {
 			 */
 			active: number;
 			/**
+			 * Recorded
+			 * @description Past episodes (began and ended in the new data) stored as resolved alarms, no message.
+			 * @default 0
+			 */
+			recorded: number;
+			/**
 			 * Escalated
 			 * @description Ongoing alarms that rose from warning to critical.
 			 */
@@ -1013,7 +1037,14 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'mean_shift' | 'spread_increase' | 'rework_increase';
+			kind:
+				| 'mean_shift'
+				| 'spread_increase'
+				| 'rework_increase'
+				| 'program_change'
+				| 'carrier_anomaly'
+				| 'contradictory_ok'
+				| 'ok_outside_limits';
 			/**
 			 * Group
 			 * @description Screw point.
@@ -1023,7 +1054,31 @@ export interface components {
 			 * Metric
 			 * @enum {string}
 			 */
-			metric: 'torque' | 'angle' | 'rework';
+			metric: 'torque' | 'angle' | 'rework' | 'program' | 'measurement';
+			/**
+			 * Reference Kind
+			 * @description Compared with the August data of the same program, or (program_start) with the first 7 production days / 30 measurements of a program that August did not run.
+			 * @default reference
+			 * @enum {string}
+			 */
+			reference_kind: 'reference' | 'program_start';
+			/**
+			 * Context
+			 * @description What it concerns beyond the screw point, e.g. {"fixture_carrier": "230"} (carrier_anomaly).
+			 */
+			context?: {
+				[key: string]: string;
+			};
+			/**
+			 * Product Ids
+			 * @description Products to check (contradictory_ok, ok_outside_limits).
+			 */
+			product_ids?: string[];
+			/**
+			 * Groups
+			 * @description rework_increase: carriers/variants with clearly more reworked cases since the onset (exact binomial test against the other cases, p < 1e-6, >= 4 cases, >= 2 times their rate).
+			 */
+			groups?: components['schemas']['GroupOut'][];
 			/**
 			 * Severity
 			 * @description From the zones between the limits (torque/angle) or the rework rate. info = shown only, no alarm.
@@ -1037,7 +1092,7 @@ export interface components {
 			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/**
 			 * Params
-			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset.
+			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, share (of the cases since the change), replaces (1 = the old program no longer runs). rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset. carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, smallest of the episode's windows), window_days, reason_<code>. contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg. ok_outside_limits (metric torque/angle): events = screw cases with an OK row (plc I, flag 00) whose value lies outside its own limits, n = screw cases of the point, value/min/max = the most extreme one.
 			 */
 			params: {
 				[key: string]: number | null;
@@ -1058,6 +1113,40 @@ export interface components {
 			rate: number | null;
 			/** Groups */
 			groups: components['schemas']['GroupRateOut'][];
+		};
+		/**
+		 * GroupOut
+		 * @description A carrier or variant with clearly more reworked cases than the rest (a hint, not a cause).
+		 */
+		GroupOut: {
+			/**
+			 * Field
+			 * @enum {string}
+			 */
+			field: 'fixture_carrier' | 'product_variant';
+			/** Value */
+			value: string;
+			/**
+			 * Events
+			 * @description Reworked cases of the group.
+			 */
+			events: number;
+			/**
+			 * N
+			 * @description Cases of the group.
+			 */
+			n: number;
+			/** Rate */
+			rate: number;
+			/**
+			 * Others Events
+			 * @description Reworked cases of all other groups, same screw points and period.
+			 */
+			others_events: number;
+			/** Others N */
+			others_n: number;
+			/** Others Rate */
+			others_rate: number;
 		};
 		/** GroupRateOut */
 		GroupRateOut: {
@@ -1137,10 +1226,10 @@ export interface components {
 			 * Field
 			 * @enum {string}
 			 */
-			field: 'station_plc' | 'description' | 'product_variant' | 'fixture_carrier';
+			field: 'station_plc' | 'description';
 			/**
 			 * Values
-			 * @description Values in the new data that the reference never had.
+			 * @description Master data in the new data that the reference never had.
 			 */
 			values: string[];
 		};
@@ -1226,17 +1315,26 @@ export interface components {
 			/**
 			 * Started
 			 * Format: date
-			 * @description First day of the current deviating run (estimated start).
+			 * @description First day of the episode (estimated start).
 			 */
 			started: string;
 			/**
 			 * Detected
 			 * Format: date
-			 * @description Latest day of the run (when it was detected).
+			 * @description Latest deviating day of the episode.
 			 */
 			detected: string;
-			/** Periods */
+			/**
+			 * Periods
+			 * @description Deviating days in the episode.
+			 */
 			periods: number;
+			/**
+			 * Ongoing
+			 * @description The latest day with enough cases still deviates.
+			 * @default true
+			 */
+			ongoing: boolean;
 		};
 		/**
 		 * OtherProgram
@@ -1320,15 +1418,57 @@ export interface components {
 			reference: components['schemas']['StatsOut'];
 			/** @description Reference mean ± 2 s (from 2 s on a shift counts as critical); null without s. */
 			band: components['schemas']['Band'] | null;
-			/** Points */
+			/**
+			 * Points
+			 * @description Per period the measurements of the program that ran most that day (see segments).
+			 */
 			points: components['schemas']['ProcessPoint'][];
 			/**
+			 * Segments
+			 * @description Program runs in time order, each with its own limits, zones and reference band (a program change, e.g. A-FS-7/8 on 06./07.10., starts a new segment).
+			 */
+			segments?: components['schemas']['ProgramSegmentOut'][];
+			/**
+			 * Hidden N
+			 * @description Measurements not drawn: on their day another program ran more often.
+			 * @default 0
+			 */
+			hidden_n: number;
+			/**
 			 * Other Programs
-			 * @description Measurements with other limits (another screw program), left out of points.
+			 * @description Measurements with limits other than the reference program (another screw program).
 			 */
 			other_programs: components['schemas']['OtherProgram'][];
 			/** @description Zone lines for the chart; null without limits. */
 			zones: components['schemas']['ZoneLines'] | null;
+		};
+		/**
+		 * ProgramSegmentOut
+		 * @description Days in a row on which one screw program (limit set) ran most.
+		 */
+		ProgramSegmentOut: {
+			/**
+			 * Period From
+			 * Format: date
+			 */
+			period_from: string;
+			/**
+			 * Period To
+			 * Format: date
+			 */
+			period_to: string;
+			limits: components['schemas']['Limits'];
+			/** @description Reference of this program (see reference_kind). */
+			reference: components['schemas']['StatsOut'];
+			/**
+			 * Reference Kind
+			 * @description August data of the same program, or the program's first 7 production days / 30 values.
+			 * @enum {string}
+			 */
+			reference_kind: 'reference' | 'program_start';
+			/** @description Reference mean ± 2 s of this program; null without s. */
+			band: components['schemas']['Band'] | null;
+			zones: components['schemas']['ZoneLines'];
 		};
 		/**
 		 * RejectedRowOut

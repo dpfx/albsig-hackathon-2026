@@ -14,8 +14,11 @@ from app.services.change_detection import (
     detect_rework_increase,
     detect_mean_shift,
     detect_spread_increase,
+    episodes,
     estimate_onset,
     estimate_spread_onset,
+    mean_direction,
+    rework_episodes,
 )
 from app.services.timeseries import Bucket, Stats
 
@@ -228,3 +231,61 @@ def test_no_rework_alarm_without_a_reference():
     days = [_rework_day(17, 30)]
 
     assert detect_rework_increase(group="A-FS-21", reference_events=0, reference_n=10, days=days) is None
+
+
+# Episoden über die ganze Historie (07.12.): nicht nur "läuft am letzten Tag noch etwas?", sondern
+# jede Folge auffälliger Tage mit Beginn, Ende und ob sie noch läuft.
+
+
+def test_history_finds_every_deviating_episode_with_its_end():
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 52), _day(2, 53), _day(3, 45), _day(4, 45), _day(5, 45), _day(6, 52), _day(7, 52)]
+
+    found = episodes(buckets, mean_direction(reference), max_gap=2)
+
+    assert [(o.started.day, o.detected.day, o.periods, o.ongoing) for o in found] == [(1, 2, 2, False), (6, 7, 2, True)]
+
+
+def test_up_to_two_normal_days_do_not_split_an_episode():
+    # Ein Problem mit einem kurzen Durchhänger bleibt ein Ereignis (Management-Änderung: bündeln).
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 52), _day(2, 45), _day(3, 46), _day(4, 53), _day(5, 45)]
+
+    found = episodes(buckets, mean_direction(reference), max_gap=2)
+
+    assert [(o.started.day, o.detected.day, o.periods, o.ongoing) for o in found] == [(1, 4, 2, False)]
+
+
+def test_a_change_of_direction_starts_a_new_episode():
+    reference = Stats(n=2000, mean=45, median=45, stddev=5)
+    buckets = [_day(1, 52), _day(2, 38), _day(3, 37)]
+
+    found = episodes(buckets, mean_direction(reference), max_gap=2)
+
+    assert [(o.started.day, o.direction) for o in found] == [(1, 1), (2, -1)]
+
+
+def test_rework_episodes_over_history_describe_each_episode():
+    # Wie A-FS-21 im Herbst: Episode 17.-18.09. (vorbei), ab 21.09. wieder (läuft).
+    days = [_rework_day(16, 4), _rework_day(17, 30), _rework_day(18, 40), _rework_day(19, 5), _rework_day(20, 4),
+            _rework_day(21, 6), _rework_day(22, 30)]
+
+    found = rework_episodes(group="A-FS-21", reference_events=85, reference_n=2926, days=days, max_gap=2)
+
+    assert [(o.started.day, o.detected.day, o.ongoing) for _, o in found] == [(17, 18, False), (22, 22, True)]
+    first, _ = found[0]
+    assert (first.params["current_events"], first.params["current_n"]) == (70, 500)
+
+
+def test_a_past_single_day_spike_is_not_worth_reporting_even_if_critical():
+    from app.services.analysis import worth_reporting
+    from app.services.change_detection import ChangeFinding, Onset
+
+    critical = ChangeFinding(kind="rework_increase", group="A-FS-8", metric="rework", severity="critical")
+    past_day = Onset(date(2026, 9, 12), date(2026, 9, 12), 1, ongoing=False)
+    today = Onset(date(2026, 9, 12), date(2026, 9, 12), 1, ongoing=True)
+    past_two_days = Onset(date(2026, 9, 12), date(2026, 9, 13), 2, ongoing=False)
+
+    assert worth_reporting(critical, past_day) is False
+    assert worth_reporting(critical, today) is True  # kritisch und aktuell: sofort
+    assert worth_reporting(critical, past_two_days) is True

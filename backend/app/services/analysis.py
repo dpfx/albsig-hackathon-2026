@@ -1,39 +1,37 @@
-"""Loads screw cases and measurements from screw_results for the analysis endpoints.
+"""Selects screw cases and measurements for the analysis endpoints and evaluates them.
 
-The rules themselves (what counts as FTTQ, NOK or a valid measurement) live in kpi.py and
-timeseries.py; this module only selects rows and hands them over, so each rule exists once.
+Data comes from the in-memory tables of services/dataset.py (one load per data state), so every
+analysis is vectorised pandas. The rules themselves (what counts as FTTQ, NOK or a valid
+measurement) live in kpi.py and timeseries.py, so each rule exists once.
 """
 
 import re
-import statistics
-from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Literal
 
-from sqlalchemy import Select, func, select
-from sqlalchemy.dialects.postgresql import distinct_on
+import numpy as np
+import pandas as pd
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import ScrewResult, ZoneSetting
+from app.models import ZoneSetting
 from app.services.kpi import (
     GroupComparison,
     QualityKpis,
     compare_group_rates,
-    REASON_COLUMNS,
-    attempt_reasons,
     compute_quality_kpis,
-    rework_reasons,
 )
 from app.services.change_detection import (
     ChangeFinding,
     Onset,
-    detect_spread_increase,
     RateBucket,
-    detect_rework_increase,
-    estimate_level_onset,
-    estimate_spread_onset,
+    detect_spread_increase,
+    episodes,
+    level_direction,
+    rework_episodes,
+    spread_direction,
 )
 from app.services.zones import (
     DEFAULT_INFO_PCT,
@@ -43,13 +41,15 @@ from app.services.zones import (
     position_pct,
     zone_of,
 )
+from app.services.carriers import conspicuous_groups, group_episodes
+from app.services.dataset import get_dataset, to_float
 from app.services.timeseries import (
     Stats,
     Granularity,
-    bucket_stats,
     descriptive_stats,
-    is_process_measurement,
-    period_start,
+    frame_buckets,
+    period_starts,
+    process_measurement_mask,
 )
 
 # Reference = the historical August delivery (TASK.md: "August ist die historische Referenz").
@@ -77,107 +77,51 @@ def reference_filters(filters: Filters, reference_from: date | None, reference_t
     )
 
 
-@dataclass
-class Case:
-    """One screw case (product_id + screw_point_id) with its first attempt and final result."""
-
-    product_id: str
-    screw_point_id: str
-    timestamp: datetime
-    product_variant: str
-    fixture_carrier: str
-    station: str
-    attempt_count: int
-    final_nok_reasons: list[str]  # empty = final result OK
-    rework_reasons: list[str]  # why the first attempt failed; empty if not reworked
-
-    @property
-    def final_nok(self) -> bool:
-        return bool(self.final_nok_reasons)
-
-
-def _filtered(query: Select, filters: Filters, batch: str | None, exclude_batch: str | None) -> Select:
+def select_rows(frame: pd.DataFrame, filters: Filters, batch: str | None = None, exclude_batch: str | None = None) -> pd.DataFrame:
+    """The rows of `frame` that match the filters (date_to is inclusive: the whole day counts)."""
+    mask = np.ones(len(frame), dtype=bool)
+    timestamps = frame["production_timestamp"]
     if filters.date_from:
-        query = query.where(ScrewResult.production_timestamp >= filters.date_from)
+        mask &= (timestamps >= pd.Timestamp(filters.date_from)).to_numpy()
     if filters.date_to:
-        query = query.where(ScrewResult.production_timestamp < filters.date_to + timedelta(days=1))
+        mask &= (timestamps < pd.Timestamp(filters.date_to + timedelta(days=1))).to_numpy()
     for column, value in (
-        (ScrewResult.screw_point_id, filters.screw_point_id),
-        (ScrewResult.product_variant, filters.product_variant),
-        (ScrewResult.fixture_carrier, filters.fixture_carrier),
-        (ScrewResult.ingestion_batch, batch),
+        ("screw_point_id", filters.screw_point_id),
+        ("product_variant", filters.product_variant),
+        ("fixture_carrier", filters.fixture_carrier),
+        ("ingestion_batch", batch),
     ):
         if value is not None:
-            query = query.where(column == value)
+            mask &= (frame[column] == value).to_numpy()
     if exclude_batch is not None:
-        query = query.where(ScrewResult.ingestion_batch != exclude_batch)
-    return query
+        mask &= (frame["ingestion_batch"] != exclude_batch).to_numpy()
+    return frame[mask]
 
 
 def load_cases(
     db: Session, filters: Filters, *, batch: str | None = None, exclude_batch: str | None = None
-) -> list[Case]:
-    """Completed screw cases: both the status-10 and the status-00 row exist.
+) -> pd.DataFrame:
+    """Completed screw cases (both the status-10 and the status-00 row exist), one row each.
 
     A case without its final row is an open task and is not counted (Lernleitfaden 04: rates refer
-    to completed tasks).
+    to completed tasks). Columns: the status-10 row plus final_nok_reasons, final_nok and
+    rework_reasons (services/dataset.py).
     """
-    query = _filtered(
-        select(
-            ScrewResult.product_id,
-            ScrewResult.screw_point_id,
-            ScrewResult.status,
-            ScrewResult.production_timestamp,
-            ScrewResult.product_variant,
-            ScrewResult.fixture_carrier,
-            ScrewResult.station,
-            ScrewResult.attempt_count,
-            *(getattr(ScrewResult, column) for column in REASON_COLUMNS),
-        ),
-        filters,
-        batch,
-        exclude_batch,
-    )
-    first: dict[tuple[str, str], dict] = {}
-    final: dict[tuple[str, str], list[str]] = {}
-    for row in db.execute(query).mappings():
-        key = (row["product_id"], row["screw_point_id"])
-        if row["status"] == "10":
-            first[key] = row
-        else:
-            final[key] = attempt_reasons(row)
-    return [
-        Case(
-            product_id=row["product_id"],
-            screw_point_id=row["screw_point_id"],
-            timestamp=row["production_timestamp"],
-            product_variant=row["product_variant"],
-            fixture_carrier=row["fixture_carrier"],
-            station=row["station"],
-            attempt_count=row["attempt_count"],
-            final_nok_reasons=final[key],
-            rework_reasons=rework_reasons(row) if row["attempt_count"] > 1 else [],
-        )
-        for key, row in first.items()
-        if key in final
-    ]
+    return select_rows(get_dataset(db).cases, filters, batch, exclude_batch)
 
 
-def reason_counts(cases: Iterable[Case], which: Literal["final_nok_reasons", "rework_reasons"]) -> dict[str, int]:
+def reason_counts(cases: pd.DataFrame, which: Literal["final_nok_reasons", "rework_reasons"]) -> dict[str, int]:
     """Cases per reason. A case with several reasons counts once per reason."""
-    counts: dict[str, int] = defaultdict(int)
-    for case in cases:
-        for reason in getattr(case, which):
-            counts[reason] += 1
-    return dict(sorted(counts.items()))
+    counts = cases[which].explode().dropna().value_counts()
+    return {str(reason): int(n) for reason, n in sorted(counts.items())}
 
 
-def kpis_of(cases: Iterable[Case]) -> QualityKpis:
-    cases = list(cases)
+def kpis_of(cases: pd.DataFrame) -> QualityKpis:
+    attempts = cases["attempt_count"]
     return compute_quality_kpis(
-        first_time_ok_count=sum(1 for c in cases if c.attempt_count == 1),
-        reworked_count=sum(1 for c in cases if c.attempt_count > 1),
-        final_nok_count=sum(1 for c in cases if c.final_nok),
+        first_time_ok_count=int((attempts == 1).sum()),
+        reworked_count=int((attempts > 1).sum()),
+        final_nok_count=int(cases["final_nok"].sum()),
     )
 
 
@@ -186,22 +130,11 @@ UNITS: dict[str, str] = {"torque": "Nm", "angle": "°"}
 
 
 Program = tuple[float, float, float, float]  # torque_min, torque_max, angle_min, angle_max
-PROGRAM_COLUMNS = (
-    ScrewResult.torque_min_nm,
-    ScrewResult.torque_max_nm,
-    ScrewResult.angle_min_deg,
-    ScrewResult.angle_max_deg,
-)
+PROGRAM_COLUMNS = ["torque_min_nm", "torque_max_nm", "angle_min_deg", "angle_max_deg"]
+VALUE_COLUMN: dict[str, str] = {"torque": "torque_actual_nm", "angle": "angle_actual_deg"}
 
 
-@dataclass
-class Measurement:
-    timestamp: datetime
-    value: float
-    program: Program  # the limit set of the row, our stand-in for the screw program
-
-
-def load_measurements_by_point(
+def load_measurements(
     db: Session,
     filters: Filters,
     metric: Metric,
@@ -209,70 +142,65 @@ def load_measurements_by_point(
     batch: str | None = None,
     exclude_batch: str | None = None,
     screw_point_ids: Iterable[str] | None = None,
-) -> dict[str, list[Measurement]]:
-    """Valid process measurements (see is_process_measurement) per screw point, with their limits."""
-    value = ScrewResult.torque_actual_nm if metric == "torque" else ScrewResult.angle_actual_deg
-    query = _filtered(
-        select(
-            ScrewResult.screw_point_id,
-            ScrewResult.production_timestamp,
-            ScrewResult.status,
-            ScrewResult.plc_status,
-            value,
-            *PROGRAM_COLUMNS,
-        ),
-        filters,
-        batch,
-        exclude_batch,
-    )
+) -> pd.DataFrame:
+    """Valid process measurements (timeseries.is_process_measurement) with their limits.
+    Columns: screw_point_id, production_timestamp, day, value, the 4 limits."""
+    first = get_dataset(db).first
+    frame = select_rows(first[process_measurement_mask(first)], filters, batch, exclude_batch)
     if screw_point_ids is not None:
-        query = query.where(ScrewResult.screw_point_id.in_(list(screw_point_ids)))
-    points: dict[str, list[Measurement]] = defaultdict(list)
-    for point, timestamp, status, plc_status, measured, *program in db.execute(query):
-        if is_process_measurement(status=status, plc_status=plc_status):
-            points[point].append(Measurement(timestamp, measured, tuple(program)))
-    return points
+        frame = frame[frame["screw_point_id"].isin(list(screw_point_ids)).to_numpy()]
+    frame = frame[["screw_point_id", "production_timestamp", "day", VALUE_COLUMN[metric], *PROGRAM_COLUMNS]]
+    return frame.rename(columns={VALUE_COLUMN[metric]: "value"})
 
 
-def reference_program(measurements: Iterable[Measurement]) -> Program | None:
+def by_point(frame: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Split a frame per screw point (only points that occur)."""
+    return {str(point): part for point, part in frame.groupby("screw_point_id", observed=True)}
+
+
+def reference_program(measurements: pd.DataFrame) -> Program | None:
     """The most common limit set: the program the reference ran with (one per point in August, B12)."""
-    counts = Counter(m.program for m in measurements)
-    return counts.most_common(1)[0][0] if counts else None
+    if measurements.empty:
+        return None
+    counts = measurements.groupby(PROGRAM_COLUMNS).size()
+    return tuple(float(x) for x in counts.idxmax())
 
 
-def split_by_program(
-    measurements: Iterable[Measurement], program: Program | None
-) -> tuple[list[tuple[datetime, float]], list[Measurement]]:
-    """(time, value) of the measurements with `program`, and the others.
+def program_mask(measurements: pd.DataFrame, program: Program | None) -> np.ndarray:
+    if program is None:
+        return np.ones(len(measurements), dtype=bool)
+    mask = np.ones(len(measurements), dtype=bool)
+    for column, limit in zip(PROGRAM_COLUMNS, program, strict=True):
+        mask &= (measurements[column] == limit).to_numpy()
+    return mask
+
+
+def split_by_program(measurements: pd.DataFrame, program: Program | None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The measurements with `program`, and the others.
 
     Only the same program is compared with the reference (Lernleitfaden 05: same screw point, same
     program). Without a reference program everything counts as the same program.
     """
-    same, other = [], []
-    for m in measurements:
-        if program is None or m.program == program:
-            same.append((m.timestamp, m.value))
-        else:
-            other.append(m)
-    return same, other
+    mask = program_mask(measurements, program)
+    return measurements[mask], measurements[~mask]
 
 
-def summarize_programs(measurements: Iterable[Measurement]) -> list[dict]:
+def summarize_programs(measurements: pd.DataFrame) -> list[dict]:
     """Per limit set: n and period, for measurements that were left out of the comparison."""
-    grouped: dict[Program, list[datetime]] = defaultdict(list)
-    for m in measurements:
-        grouped[m.program].append(m.timestamp)
+    if measurements.empty:
+        return []
+    table = measurements.groupby(PROGRAM_COLUMNS)["production_timestamp"].agg(["size", "min", "max"])
     return [
         {
-            "torque_min": program[0],
-            "torque_max": program[1],
-            "angle_min": program[2],
-            "angle_max": program[3],
-            "n": len(times),
-            "period_from": min(times),
-            "period_to": max(times),
+            "torque_min": float(program[0]),
+            "torque_max": float(program[1]),
+            "angle_min": float(program[2]),
+            "angle_max": float(program[3]),
+            "n": int(row["size"]),
+            "period_from": row["min"].to_pydatetime(),
+            "period_to": row["max"].to_pydatetime(),
         }
-        for program, times in sorted(grouped.items())
+        for program, row in table.iterrows()
     ]
 
 
@@ -281,12 +209,12 @@ def zone_settings(db: Session) -> dict[tuple[str, str], ZoneSetting]:
 
 
 def zone_config(
-    metric: Metric, program: Program, reference_values: list[float], setting: ZoneSetting | None
+    metric: Metric, program: Program, reference_values, setting: ZoneSetting | None
 ) -> tuple[ZoneConfig, str]:
     """The zones of one screw point and metric: limits from its program, centre and percentages
     from the default or an own setting. Returns (config, centre source)."""
     low, high = program[:2] if metric == "torque" else program[2:]
-    median = statistics.median(reference_values) if reference_values else None
+    median = float(np.median(reference_values)) if len(reference_values) else None
     center, source = default_center(metric, low=low, high=high, reference_median=median)
     if setting is not None and setting.center is not None:
         center, source = setting.center, "custom"
@@ -340,54 +268,225 @@ def _level_finding(point: str, metric: str, ref: Stats, run: Stats, config: Zone
     )
 
 
+MAX_GAP_DAYS = 2  # normal days inside an episode that do not end it (one event stays one event)
+
+
 def find_changes(
     db: Session, filters: Filters, reference: Filters
-) -> list[tuple[ChangeFinding, Onset | None]]:
+) -> list[tuple[ChangeFinding, Onset]]:
     """Level and spread changes per screw point and metric, plus rising rework rates.
 
     Only measurements with the reference program are compared. Without a date filter the new data
-    waves are searched (everything outside the reference batch). Each finding is decided on the
-    current run of deviating days and its numbers describe exactly that run.
+    waves are searched (everything outside the reference batch). Every episode of deviating days
+    in that period is a finding (onset.ongoing: still going on at the latest day); its numbers
+    describe exactly that episode. Ongoing findings come first.
     Severity (team decision 27.11.) comes from the zones between the limits (services/zones.py):
     level = zone of the run median; spread = the worse zone of median +- 3 s (where 99.7 % of the
     values reach). Normal and info zone both give severity "info" (shown, no alarm). Critical first.
     """
     exclude = REFERENCE_BATCH if filters.date_from is None and filters.date_to is None else None
     settings = zone_settings(db)
-    results: list[tuple[ChangeFinding, Onset | None]] = []
+    results: list[tuple[ChangeFinding, Onset]] = []
     for metric in ("torque", "angle"):
-        reference_points = load_measurements_by_point(db, reference, metric, batch=REFERENCE_BATCH)
-        current_points = load_measurements_by_point(db, filters, metric, exclude_batch=exclude)
+        reference_points = by_point(load_measurements(db, reference, metric, batch=REFERENCE_BATCH))
+        current_points = by_point(load_measurements(db, filters, metric, exclude_batch=exclude))
         for point, measurements in current_points.items():
-            program = reference_program(reference_points.get(point, [])) or reference_program(measurements)
-            ref_values, _ = split_by_program(reference_points.get(point, []), program)
-            current, _ = split_by_program(measurements, program)
-            ref = descriptive_stats([v for _, v in ref_values])
-            config, _ = zone_config(metric, program, [v for _, v in ref_values], settings.get((point, metric)))
-            days = bucket_stats(current, "day")
-
-            def run_stats(onset: Onset) -> Stats:
-                return descriptive_stats([v for t, v in current if onset.started <= t.date() <= onset.detected])
-
-            onset = estimate_level_onset(days, ref, lambda median: zone_of(median, config)[1])
-            if onset:
-                level = _level_finding(point, metric, ref, run_stats(onset), config)
-                if level:
-                    results.append((level, onset))
-
-            onset = estimate_spread_onset(days, ref)
-            if onset:
-                run = run_stats(onset)
-                spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=run)
-                if spread:
-                    low, high = run.median - 3 * run.stddev, run.median + 3 * run.stddev
-                    worst = max((zone_of(low, config)[0], zone_of(high, config)[0]), key=ZONE_ORDER.index)
-                    spread.severity, spread.zone = SEVERITY_OF_ZONE[worst], worst
-                    spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
-                    results.append((spread, onset))
+            reference_all = reference_points.get(point, measurements.iloc[0:0])
+            last_day = measurements["day"].max().date()
+            for program, part in measurements.groupby(PROGRAM_COLUMNS):
+                program = tuple(float(x) for x in program)
+                august = split_by_program(reference_all, program)[0]
+                if len(august) >= MIN_REFERENCE_N:
+                    ref_values, current, reference_kind = august["value"].to_numpy(), part, "reference"
+                else:
+                    start, current = split_start_reference(part)
+                    if start is None:
+                        continue  # too few measurements of this program to know its normal state
+                    ref_values, reference_kind = start["value"].to_numpy(), "program_start"
+                config, _ = zone_config(metric, program, ref_values, settings.get((point, metric)))
+                for finding, onset in _measurement_findings(point, metric, ref_values, current, config):
+                    finding.reference_kind = reference_kind
+                    onset.ongoing = onset.ongoing and onset.detected >= last_day  # a replaced program is over
+                    results.append((finding, onset))
+    results.extend(find_program_changes(db, filters, reference, exclude))
     results.extend(find_rework_increases(db, filters, reference, exclude))
+    results.extend(find_carrier_anomalies(db, filters, exclude))
+    results.extend(find_contradictory_oks(db, filters, exclude))
+    results.extend(find_ok_outside_limits(db, filters, exclude))
+    results = [(finding, onset) for finding, onset in results if worth_reporting(finding, onset)]
     order = {"critical": 0, "warning": 1, "info": 2}
-    return sorted(results, key=lambda r: (order[r[0].severity], natural_key(r[0].group), r[0].metric))
+    return sorted(
+        results,
+        key=lambda r: (not r[1].ongoing, order[r[0].severity], natural_key(r[0].group), r[0].metric, r[1].started),
+    )
+
+
+MIN_REFERENCE_N = 30  # a reference needs at least this many measurements (TASK.md question 13)
+START_REFERENCE_DAYS = 7  # start reference of a new program: its first 7 production days ...
+
+
+def split_start_reference(measurements: pd.DataFrame) -> tuple[pd.DataFrame | None, pd.DataFrame]:
+    """(start reference, rest) of a program that the reference period did not have.
+
+    Start reference = the first START_REFERENCE_DAYS production days of the program, extended
+    until it holds MIN_REFERENCE_N measurements (team decision 07.12.). None if there are not
+    enough measurements yet; then the program is not monitored.
+    """
+    if len(measurements) < MIN_REFERENCE_N:
+        return None, measurements.iloc[0:0]
+    ordered = measurements.sort_values("production_timestamp")
+    days = ordered["day"].drop_duplicates()
+    end = max(days.iloc[min(START_REFERENCE_DAYS, len(days)) - 1], ordered["day"].iloc[MIN_REFERENCE_N - 1])
+    inside = (ordered["day"] <= end).to_numpy()
+    return ordered[inside], ordered[~inside]
+
+
+@dataclass
+class ProgramSegment:
+    """Days in a row on which one program ran most: its limits, zones and reference."""
+
+    period_from: date
+    period_to: date
+    program: Program
+    reference: Stats
+    reference_kind: str  # "reference" (August, same program) or "program_start"
+    zones: ZoneConfig
+    zone_source: str
+
+
+def program_segments(
+    measurements: pd.DataFrame, reference_measurements: pd.DataFrame, metric: Metric, setting: ZoneSetting | None
+) -> tuple[pd.DataFrame, list[ProgramSegment]]:
+    """(measurements of the program that ran most each day, segments of days with the same program).
+
+    So the chart of a screw point continues after a program change (A-FS-7/8 on 06./07.10.) with
+    the new limits and the new program's own reference, while a program that only runs on a few
+    products beside the main one (station 120) does not interrupt the line.
+    """
+    if measurements.empty:
+        return measurements, []
+    counts = measurements.groupby(["day", *PROGRAM_COLUMNS], observed=True).size().reset_index(name="count")
+    main = counts.sort_values(["day", "count"], ascending=[True, False]).drop_duplicates("day")
+    shown = measurements.merge(main[["day", *PROGRAM_COLUMNS]], on=["day", *PROGRAM_COLUMNS])
+
+    segments: list[ProgramSegment] = []
+    programs = [tuple(float(x) for x in row) for row in main[PROGRAM_COLUMNS].itertuples(index=False)]
+    days = [d.date() for d in main["day"]]
+    start = 0
+    for i in range(1, len(days) + 1):
+        if i < len(days) and programs[i] == programs[start]:
+            continue
+        program = programs[start]
+        august = split_by_program(reference_measurements, program)[0]
+        if len(august) >= MIN_REFERENCE_N:
+            values, kind = august["value"].to_numpy(), "reference"
+        else:
+            all_of_program = split_by_program(measurements, program)[0]
+            start_reference, _ = split_start_reference(all_of_program)
+            values = (start_reference if start_reference is not None else all_of_program)["value"].to_numpy()
+            kind = "program_start"
+        config, source = zone_config(metric, program, values, setting)
+        segments.append(
+            ProgramSegment(days[start], days[i - 1], program, descriptive_stats(values), kind, config, source)
+        )
+        start = i
+    return shown, segments
+
+
+def _measurement_findings(
+    point: str, metric: str, ref_values: np.ndarray, current: pd.DataFrame, config: ZoneConfig
+) -> list[tuple[ChangeFinding, Onset]]:
+    """Level and spread episodes of one screw point, metric and program against its reference."""
+    results = []
+    ref = descriptive_stats(ref_values)
+    days = frame_buckets(current["day"], current["value"], "day")
+    current_days = current["day"].dt.date
+    values = current["value"].to_numpy()
+
+    def run_stats(onset: Onset) -> Stats:
+        inside = ((current_days >= onset.started) & (current_days <= onset.detected)).to_numpy()
+        return descriptive_stats(values[inside])
+
+    # A zone only counts when it is worse than the reference's own zone: a program that always
+    # runs off-centre (station 120: 120 Nm in 110-145 Nm = info zone) has not changed.
+    reference_zone = ZONE_ORDER.index(zone_of(ref.median, config)[0]) if ref.median is not None else 0
+
+    def zone_direction(median: float) -> int:
+        zone, direction = zone_of(median, config)
+        return direction if ZONE_ORDER.index(zone) > reference_zone else 0
+
+    for onset in episodes(days, level_direction(ref, zone_direction), max_gap=MAX_GAP_DAYS):
+        level = _level_finding(point, metric, ref, run_stats(onset), config)
+        if level:
+            results.append((level, onset))
+
+    for onset in episodes(days, spread_direction(ref), max_gap=MAX_GAP_DAYS):
+        run = run_stats(onset)
+        spread = detect_spread_increase(group=point, metric=metric, reference=ref, current=run)
+        if spread:
+            low, high = run.median - 3 * run.stddev, run.median + 3 * run.stddev
+            worst = max((zone_of(low, config)[0], zone_of(high, config)[0]), key=ZONE_ORDER.index)
+            spread.severity, spread.zone = SEVERITY_OF_ZONE[worst], worst
+            spread.params.update(range_low=low, range_high=high, limit_low=config.low, limit_high=config.high)
+            results.append((spread, onset))
+    return results
+
+
+def find_program_changes(
+    db: Session, filters: Filters, reference: Filters, exclude: str | None
+) -> list[tuple[ChangeFinding, Onset]]:
+    """New limit sets (our stand-in for the screw program) per screw point: an event, not a fault.
+
+    Per program that the reference did not run, with at least MIN_REFERENCE_N first attempts:
+    from its first to its latest day. `replaces` = 1 when the reference program (almost) no longer
+    runs after the change (A-FS-7/8 in October), 0 when both run side by side (e.g. limits that
+    belong to certain variants, station 120). Severity info: shown, no alarm.
+    """
+    first = get_dataset(db).first
+    current = by_point(select_rows(first, filters, exclude_batch=exclude))
+    references = by_point(select_rows(first, reference, batch=REFERENCE_BATCH))
+    results = []
+    for point, rows in current.items():
+        reference_rows = references.get(point)
+        old = reference_program(reference_rows) if reference_rows is not None else None
+        if old is None:
+            continue
+        last_day = rows["day"].max()
+        for program, part in rows.groupby(PROGRAM_COLUMNS):
+            program = tuple(float(x) for x in program)
+            if program == old or len(part) < MIN_REFERENCE_N:
+                continue
+            started = part["day"].min()
+            after = rows[(rows["day"] >= started).to_numpy()]
+            old_share = program_mask(after, old).mean()
+            finding = ChangeFinding(
+                kind="program_change",
+                group=point,
+                metric="program",
+                severity="info",
+                params={
+                    **dict(zip(("torque_min", "torque_max", "angle_min", "angle_max"), program, strict=True)),
+                    **dict(zip(("previous_torque_min", "previous_torque_max", "previous_angle_min", "previous_angle_max"), old, strict=True)),
+                    "n": len(part),
+                    "share": len(part) / len(after),
+                    "replaces": int(old_share < 0.05),
+                },
+            )
+            onset = Onset(
+                started=started.date(),
+                detected=part["day"].max().date(),
+                periods=int(part["day"].nunique()),
+                ongoing=bool(part["day"].max() == last_day),
+            )
+            results.append((finding, onset))
+    return results
+
+
+def worth_reporting(finding: ChangeFinding, onset: Onset) -> bool:
+    """Ongoing findings always count (a critical one alarms on day 1). A past episode of a single
+    day is a spike that is already over, not an event (real data: one-day rework spikes at A-FS-8).
+    A contradictory OK or an OK outside the limits counts once: every such product is worth a look."""
+    return finding.kind in ("contradictory_ok", "ok_outside_limits") or onset.ongoing or onset.periods >= 2
 
 
 ZONE_ORDER = ["normal", "info", "warning", "critical"]
@@ -396,40 +495,134 @@ ZONE_ORDER = ["normal", "info", "warning", "critical"]
 def find_rework_increases(
     db: Session, filters: Filters, reference: Filters, exclude: str | None
 ) -> list[tuple[ChangeFinding, Onset]]:
-    """Rising rework rate per screw point against its reference rate (p-chart per day).
+    """Episodes of a rising rework rate per screw point against its reference rate (p-chart per day).
 
     The params also count the rework reasons of the cases since the onset ("reason_<code>").
     """
     reference_cases = load_cases(db, reference, batch=REFERENCE_BATCH)
     current_cases = load_cases(db, filters, exclude_batch=exclude)
-    reference_by_point: dict[str, list[Case]] = defaultdict(list)
-    for case in reference_cases:
-        reference_by_point[case.screw_point_id].append(case)
-    current_by_point: dict[str, list[Case]] = defaultdict(list)
-    for case in current_cases:
-        current_by_point[case.screw_point_id].append(case)
+    reference_by_point = by_point(reference_cases)
 
     results = []
-    for point, cases in current_by_point.items():
-        per_day: dict[date, list[Case]] = defaultdict(list)
-        for case in cases:
-            per_day[case.timestamp.date()].append(case)
+    for point, cases in by_point(current_cases).items():
+        reworked = cases["attempt_count"] > 1
+        per_day = reworked.groupby(cases["day"].to_numpy()).agg(["sum", "size"])
         days = [
-            RateBucket(period_start=day, events=sum(c.attempt_count > 1 for c in per_day[day]), n=len(per_day[day]))
-            for day in sorted(per_day)
+            RateBucket(period_start=day.date(), events=int(row["sum"]), n=int(row["size"]))
+            for day, row in per_day.iterrows()
         ]
-        ref = reference_by_point.get(point, [])
-        found = detect_rework_increase(
+        ref = reference_by_point.get(point)
+        for finding, onset in rework_episodes(
             group=point,
-            reference_events=sum(c.attempt_count > 1 for c in ref),
-            reference_n=len(ref),
+            reference_events=int((ref["attempt_count"] > 1).sum()) if ref is not None else 0,
+            reference_n=len(ref) if ref is not None else 0,
             days=days,
-        )
-        if found:
-            finding, onset = found
-            since_onset = [c for c in cases if onset.started <= c.timestamp.date() <= onset.detected]
+            max_gap=MAX_GAP_DAYS,
+        ):
+            case_days = cases["day"].dt.date
+            since_onset = cases[((case_days >= onset.started) & (case_days <= onset.detected)).to_numpy()]
             for reason, count in reason_counts(since_onset, "rework_reasons").items():
                 finding.params[f"reason_{reason}"] = count
+            finding.groups = conspicuous_groups(since_onset)
+            results.append((finding, onset))
+    return results
+
+
+def find_carrier_anomalies(db: Session, filters: Filters, exclude: str | None) -> list[tuple[ChangeFinding, Onset]]:
+    """Carriers with clearly more reworked cases than the other carriers of the same days
+    (services/carriers.py). The params also count the rework reasons ("reason_<code>")."""
+    results = []
+    for finding, onset, reworked in group_episodes(load_cases(db, filters, exclude_batch=exclude)):
+        for reason, count in reason_counts(reworked, "rework_reasons").items():
+            finding.params[f"reason_{reason}"] = count
+        results.append((finding, onset))
+    return results
+
+
+def find_contradictory_oks(db: Session, filters: Filters, exclude: str | None) -> list[tuple[ChangeFinding, Onset]]:
+    """Final results the controller passed ("I") although torque AND angle flag say NOK (01), per
+    screw point over the whole period (real data from 21.09.: 0 Nm / 0 deg, never in August).
+
+    They already count as final NOK (the values contradict the OK); the finding says where, how
+    often, when and which products, so they can be checked. Severity info: shown, no alarm.
+    Ongoing: the latest one is at most MAX_GAP_DAYS before the latest day of the screw point.
+    """
+    rows = select_rows(get_dataset(db).rows, filters, exclude_batch=exclude)
+    final = rows[(rows["status"] == "00").to_numpy()]
+    contradicts = (
+        (final["plc_status"] == "I") & (final["torque_status"] == "01") & (final["angle_status"] == "01")
+    ).to_numpy()
+    results = []
+    for point, events in final[contradicts].groupby("screw_point_id", observed=True):
+        if events.empty:
+            continue
+        point_final = final[(final["screw_point_id"] == point).to_numpy()]
+        days = events["day"].dt.date
+        zero = (events["torque_actual_nm"] == 0) & (events["angle_actual_deg"] == 0)
+        last_day = point_final["day"].max().date()
+        finding = ChangeFinding(
+            kind="contradictory_ok",
+            group=str(point),
+            metric="measurement",
+            severity="info",
+            params={"events": len(events), "n": len(point_final), "zero_values": int(zero.sum())},
+            product_ids=sorted(events["product_id"].unique().tolist()),
+        )
+        onset = Onset(
+            started=days.min(),
+            detected=days.max(),
+            periods=int(days.nunique()),
+            ongoing=bool((last_day - days.max()).days <= MAX_GAP_DAYS),
+        )
+        results.append((finding, onset))
+    return results
+
+
+LIMIT_COLUMNS = {"torque": ("torque_actual_nm", "torque_min_nm", "torque_max_nm", "torque_status"),
+                 "angle": ("angle_actual_deg", "angle_min_deg", "angle_max_deg", "angle_status")}
+
+
+def find_ok_outside_limits(db: Session, filters: Filters, exclude: str | None) -> list[tuple[ChangeFinding, Onset]]:
+    """OK rows (plc "I", flag of the metric "00") whose value lies outside the row's own limits, per
+    screw point and metric, first attempts and final results (real data: A-FS-23 24.11., 155.97 Nm
+    at 85-115 Nm, flagged OK). The flag contradicts the value; a value with flag 01 is no finding,
+    there the flag was right. Severity info; params: events (screw cases), n (screw cases of the
+    point), the most extreme value with its limits; product_ids to check.
+    """
+    rows = select_rows(get_dataset(db).rows, filters, exclude_batch=exclude)
+    results = []
+    for metric, (value, low, high, flag) in LIMIT_COLUMNS.items():
+        ok = (rows["plc_status"] == "I") & (rows[flag] == "00")
+        hit = (ok & ((rows[value] < rows[low]) | (rows[value] > rows[high]))).to_numpy()
+        for point, events in rows[hit].groupby("screw_point_id", observed=True):
+            if events.empty:
+                continue
+            point_final = rows[((rows["screw_point_id"] == point) & (rows["status"] == "00")).to_numpy()]
+            width = events[high] - events[low]
+            excess = ((events[value] - events[high]).clip(lower=0) + (events[low] - events[value]).clip(lower=0)) / width
+            worst = events.loc[excess.idxmax()]
+            days = events["day"].dt.date
+            last_day = point_final["day"].max().date()
+            finding = ChangeFinding(
+                kind="ok_outside_limits",
+                group=str(point),
+                metric=metric,
+                severity="info",
+                params={
+                    "events": int(events["product_id"].nunique()),
+                    "n": len(point_final),
+                    "value": float(worst[value]),
+                    "min": float(worst[low]),
+                    "max": float(worst[high]),
+                },
+                product_ids=sorted(events["product_id"].unique().tolist()),
+            )
+            onset = Onset(
+                started=days.min(),
+                detected=days.max(),
+                periods=int(days.nunique()),
+                ongoing=bool((last_day - days.max()).days <= MAX_GAP_DAYS),
+            )
             results.append((finding, onset))
     return results
 
@@ -437,14 +630,15 @@ def find_rework_increases(
 def other_programs(db: Session, screw_point_ids: list[str], reference: Filters) -> list[dict]:
     """Measurements in the new data whose limits differ from the reference program, per screw point."""
     result = []
-    reference_points = load_measurements_by_point(
-        db, reference, "torque", batch=REFERENCE_BATCH, screw_point_ids=screw_point_ids
+    reference_points = by_point(
+        load_measurements(db, reference, "torque", batch=REFERENCE_BATCH, screw_point_ids=screw_point_ids)
     )
-    current_points = load_measurements_by_point(
-        db, Filters(), "torque", exclude_batch=REFERENCE_BATCH, screw_point_ids=screw_point_ids
+    current_points = by_point(
+        load_measurements(db, Filters(), "torque", exclude_batch=REFERENCE_BATCH, screw_point_ids=screw_point_ids)
     )
     for point in sorted(current_points, key=natural_key):
-        program = reference_program(reference_points.get(point, []))
+        reference_all = reference_points.get(point)
+        program = reference_program(reference_all) if reference_all is not None else None
         _, other = split_by_program(current_points[point], program)
         result.extend({"screw_point_id": point, **entry} for entry in summarize_programs(other))
     return result
@@ -454,33 +648,27 @@ GroupBy = Literal["screw_point_id", "product_variant", "fixture_carrier", "stati
 RateMetric = Literal["fttq", "rework", "final_nok"]
 
 
-def kpis_by_period(cases: Iterable[Case], granularity: Granularity) -> list[tuple[date, QualityKpis]]:
-    grouped: dict[date, list[Case]] = defaultdict(list)
-    for case in cases:
-        grouped[period_start(case.timestamp, granularity)].append(case)
-    return [(start, kpis_of(grouped[start])) for start in sorted(grouped)]
+def kpis_by_period(cases: pd.DataFrame, granularity: Granularity) -> list[tuple[date, QualityKpis]]:
+    starts = period_starts(cases["day"], granularity).to_numpy()
+    return [(start.date(), kpis_of(part)) for start, part in cases.groupby(starts)]
 
 
-def _is_event(case: Case, metric: RateMetric) -> bool:
+def _events(cases: pd.DataFrame, metric: RateMetric) -> pd.Series:
     if metric == "fttq":
-        return case.attempt_count == 1
+        return cases["attempt_count"] == 1
     if metric == "rework":
-        return case.attempt_count > 1
-    return case.final_nok
+        return cases["attempt_count"] > 1
+    return cases["final_nok"]
 
 
-def group_rates(cases: Iterable[Case], by: GroupBy, metric: RateMetric) -> GroupComparison:
+def group_rates(cases: pd.DataFrame, by: GroupBy, metric: RateMetric) -> GroupComparison:
     """Rate of `metric` per group, groups in natural order (A-FS-7 before A-FS-10).
 
     `station` is offered as one reading of "Prozessgruppe" (TASK.md question 3 is still open).
     """
-    counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for case in cases:
-        entry = counts[getattr(case, by)]
-        entry[0] += _is_event(case, metric)
-        entry[1] += 1
-    ordered = sorted(counts.items(), key=lambda item: natural_key(item[0]))
-    return compare_group_rates({group: (e, n) for group, (e, n) in ordered})
+    table = _events(cases, metric).groupby(cases[by].astype(str).to_numpy()).agg(["sum", "size"])
+    ordered = sorted(table.iterrows(), key=lambda item: natural_key(item[0]))
+    return compare_group_rates({group: (int(row["sum"]), int(row["size"])) for group, row in ordered})
 
 
 def natural_key(text: str) -> list:
@@ -490,49 +678,37 @@ def natural_key(text: str) -> list:
 
 def filter_options(db: Session) -> dict:
     """Values for the frontend filters, from the data. n = screw cases (status-10 rows)."""
-    first = ScrewResult.status == "10"
+    first = get_dataset(db).first
 
-    def counted(column) -> list[dict]:
-        rows = db.execute(select(column, func.count()).where(first).group_by(column)).all()
-        return [{"value": value, "n": n} for value, n in sorted(rows, key=lambda r: natural_key(r[0]))]
+    def counted(column: str) -> list[dict]:
+        counts = first[column].astype(str).value_counts()
+        return [{"value": value, "n": int(n)} for value, n in sorted(counts.items(), key=lambda r: natural_key(r[0]))]
 
-    def period(where) -> dict | None:
-        start, end = db.execute(
-            select(func.min(ScrewResult.production_timestamp), func.max(ScrewResult.production_timestamp)).where(where)
-        ).one()
-        return {"period_from": start, "period_to": end} if start else None
+    def period(frame: pd.DataFrame) -> dict | None:
+        if frame.empty:
+            return None
+        times = frame["production_timestamp"]
+        return {"period_from": times.min().to_pydatetime(), "period_to": times.max().to_pydatetime()}
 
-    latest = (
-        select(ScrewResult.screw_point_id, ScrewResult.station, ScrewResult.description)
-        .where(first)
-        .ext(distinct_on(ScrewResult.screw_point_id))  # latest row per screw point
-        .order_by(ScrewResult.screw_point_id, ScrewResult.production_timestamp.desc())
-    )
-    counts = dict(db.execute(select(ScrewResult.screw_point_id, func.count()).where(first).group_by(ScrewResult.screw_point_id)).all())
+    latest = first.sort_values("production_timestamp").groupby("screw_point_id", observed=True).tail(1)
+    counts = first["screw_point_id"].astype(str).value_counts()
     screw_points = [
-        {"screw_point_id": point, "station": station, "description": description, "n": counts[point]}
-        for point, station, description in db.execute(latest)
+        {"screw_point_id": str(p), "station": str(st), "description": str(desc), "n": int(counts[str(p)])}
+        for p, st, desc in latest[["screw_point_id", "station", "description"]].itertuples(index=False)
     ]
-    batches = db.execute(
-        select(
-            ScrewResult.ingestion_batch,
-            func.count(),
-            func.min(ScrewResult.production_timestamp),
-            func.max(ScrewResult.production_timestamp),
-        )
-        .where(first)
-        .group_by(ScrewResult.ingestion_batch)
-        .order_by(func.min(ScrewResult.production_timestamp))
-    ).all()
+    batches = (
+        first.groupby("ingestion_batch", observed=True)["production_timestamp"].agg(["size", "min", "max"]).sort_values("min")
+    )
     return {
         "screw_points": sorted(screw_points, key=lambda p: natural_key(p["screw_point_id"])),
         "stations": sorted({p["station"] for p in screw_points}, key=natural_key),
-        "product_variants": counted(ScrewResult.product_variant),
-        "fixture_carriers": counted(ScrewResult.fixture_carrier),
+        "product_variants": counted("product_variant"),
+        "fixture_carriers": counted("fixture_carrier"),
         "period": period(first),
-        "reference_period": period(first & (ScrewResult.ingestion_batch == REFERENCE_BATCH)),
+        "reference_period": period(first[(first["ingestion_batch"] == REFERENCE_BATCH).to_numpy()]),
         "batches": [
-            {"ingestion_batch": b, "n": n, "period_from": start, "period_to": end} for b, n, start, end in batches
+            {"ingestion_batch": str(b), "n": int(r["size"]), "period_from": r["min"].to_pydatetime(), "period_to": r["max"].to_pydatetime()}
+            for b, r in batches.iterrows()
         ],
     }
 
@@ -558,11 +734,14 @@ def all_zone_settings(db: Session) -> list[dict]:
     settings = zone_settings(db)
     result = []
     for metric in ("torque", "angle"):
-        reference_points = load_measurements_by_point(db, Filters(), metric, batch=REFERENCE_BATCH)
-        current_points = load_measurements_by_point(db, Filters(), metric, exclude_batch=REFERENCE_BATCH)
+        reference_points = by_point(load_measurements(db, Filters(), metric, batch=REFERENCE_BATCH))
+        current_points = by_point(load_measurements(db, Filters(), metric, exclude_batch=REFERENCE_BATCH))
         for point in set(reference_points) | set(current_points):
-            program = reference_program(reference_points.get(point, [])) or reference_program(current_points[point])
-            values = [v for _, v in split_by_program(reference_points.get(point, []), program)[0]]
+            reference_all = reference_points.get(point)
+            program = (reference_program(reference_all) if reference_all is not None else None) or reference_program(
+                current_points[point]
+            )
+            values = split_by_program(reference_all, program)[0]["value"].to_numpy() if reference_all is not None else []
             own = settings.get((point, metric))
             config, source = zone_config(metric, program, values, own)
             default, _ = zone_config(metric, program, values, None)

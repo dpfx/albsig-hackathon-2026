@@ -56,7 +56,7 @@
 						<span class="ml-auto text-caption text-ink-2">{statusTexts[alarm.status]()}</span>
 					</span>
 					<span class="text-table font-semibold">
-						{alarmTitle(alarm)}
+						{alarmTitle(findingsOf(alarm)[0])}
 						{#if more > 0}
 							<span class="font-normal text-ink-2">{m.alarms_more_findings({ count: more })}</span>
 						{/if}

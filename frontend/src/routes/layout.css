@@ -76,10 +76,10 @@
 	}
 
 	.btn-primary {
-		@apply h-8 bg-brand px-3 text-table font-semibold text-ink hover:brightness-95;
+		@apply h-8 bg-brand px-3 text-table font-semibold whitespace-nowrap text-ink hover:brightness-95;
 	}
 
 	.btn-secondary {
-		@apply h-8 border border-line bg-surface px-3 text-table text-ink hover:border-muted;
+		@apply h-8 border border-line bg-surface px-3 text-table whitespace-nowrap text-ink hover:border-muted;
 	}
 }

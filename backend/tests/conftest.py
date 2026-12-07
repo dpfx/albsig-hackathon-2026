@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import events
-from app.services import cache
+from app.services import cache, dataset
 from app.db import Base, get_db
 from app.main import app
 
@@ -55,3 +55,10 @@ def client(db: Session) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = lambda: db
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_dataset_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests add rows without a new import run; the in-memory tables are loaded on every request
+    instead (services/dataset.py), so no test sees another test's data."""
+    monkeypatch.setattr(dataset, "ENABLED", False)
