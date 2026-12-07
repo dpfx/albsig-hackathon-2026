@@ -1,5 +1,5 @@
 import type { Schemas } from '#lib/api.ts';
-import { alarmTitle, reasonText } from '#lib/alarms.ts';
+import { alarmTitle, metricText, reasonText } from '#lib/alarms.ts';
 import { formatDate, formatInt, formatNumber, formatRate } from '#lib/format.ts';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -19,6 +19,8 @@ export function findingKey(f: FindingOut): string {
 export function findingTitle(f: FindingOut): string {
 	if (f.kind === 'program_change') return m.finding_kind_program_change();
 	if (f.kind === 'contradictory_ok') return m.finding_kind_contradictory_ok();
+	if (f.kind === 'ok_outside_limits')
+		return `${m.finding_kind_ok_outside_limits()} · ${metricText(f.metric as 'torque' | 'angle')}`;
 	const direction = f.kind === 'mean_shift' && (f.params.delta ?? 0) < 0 ? -1 : 1;
 	return alarmTitle({
 		kind: f.kind,
@@ -75,6 +77,14 @@ export function findingObservation(f: FindingOut): string {
 				n: formatInt(p.n),
 				zero: formatInt(p.zero_values)
 			});
+		case 'ok_outside_limits':
+			return m.finding_ok_outside_limits({
+				events: formatInt(p.events),
+				n: formatInt(p.n),
+				value: value(p.value),
+				min: formatNumber(p.min, 1),
+				max: value(p.max, 1)
+			});
 	}
 }
 
@@ -83,8 +93,8 @@ export function findingFacts(f: FindingOut): string[] {
 	const p = f.params;
 	const facts: string[] = [];
 	const n = p.current_n ?? p.n;
-	if (n != null && f.kind !== 'contradictory_ok' && f.kind !== 'carrier_anomaly')
-		facts.push(m.finding_n({ n: formatInt(n) }));
+	const nInText = ['contradictory_ok', 'carrier_anomaly', 'ok_outside_limits'].includes(f.kind);
+	if (n != null && !nInText) facts.push(m.finding_n({ n: formatInt(n) }));
 	if (f.kind === 'program_change')
 		facts.push(
 			p.replaces

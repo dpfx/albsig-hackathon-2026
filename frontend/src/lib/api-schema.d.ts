@@ -1043,7 +1043,8 @@ export interface components {
 				| 'rework_increase'
 				| 'program_change'
 				| 'carrier_anomaly'
-				| 'contradictory_ok';
+				| 'contradictory_ok'
+				| 'ok_outside_limits';
 			/**
 			 * Group
 			 * @description Screw point.
@@ -1070,7 +1071,7 @@ export interface components {
 			};
 			/**
 			 * Product Ids
-			 * @description Products to check (contradictory_ok).
+			 * @description Products to check (contradictory_ok, ok_outside_limits).
 			 */
 			product_ids?: string[];
 			/**
@@ -1091,7 +1092,7 @@ export interface components {
 			zone?: ('normal' | 'info' | 'warning' | 'critical') | null;
 			/**
 			 * Params
-			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, share (of the cases since the change), replaces (1 = the old program no longer runs). rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset. carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, smallest of the episode's windows), window_days, reason_<code>. contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg.
+			 * @description mean_shift: delta, delta_pct, delta_sd, reference_mean/_n, current_mean/_n. spread_increase: ratio, reference_stddev/_n, current_stddev/_n. program_change (metric program): torque_min/_max, angle_min/_max, previous_* (reference program), n, share (of the cases since the change), replaces (1 = the old program no longer runs). rework_increase (metric rework): reference_rate/_events/_n, current_rate/_events/_n since the onset, factor, reason_<code> = reworked cases per reason since the onset. carrier_anomaly (metric rework, context fixture_carrier): events/n/rate of the carrier in the episode, others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, smallest of the episode's windows), window_days, reason_<code>. contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg. ok_outside_limits (metric torque/angle): events = screw cases with an OK row (plc I, flag 00) whose value lies outside its own limits, n = screw cases of the point, value/min/max = the most extreme one.
 			 */
 			params: {
 				[key: string]: number | null;

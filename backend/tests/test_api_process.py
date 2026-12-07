@@ -125,7 +125,7 @@ def add_other_program(db, n=3):
     """Like 09.09. in wave 1: a few products with other limits (110-145 Nm) and torque near 120."""
     for i in range(n):
         add_case(
-            db, product_id=f"X{i}", timestamp=datetime(2026, 9, 2, 9, i), torque=120.0 + i,
+            db, product_id=f"X{i}", timestamp=datetime(2026, 9, 2, 9, i), torque=120.0 + i, angle=90.0,
             torque_limits=(110, 145), angle_limits=(75, 105), batch="wave_1",
         )
 

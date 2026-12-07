@@ -22,7 +22,7 @@ Severity = Literal["info", "warning", "critical"]
 
 
 FindingKind = Literal[
-    "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok"
+    "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok", "ok_outside_limits"
 ]
 
 

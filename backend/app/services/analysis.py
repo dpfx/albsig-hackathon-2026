@@ -312,6 +312,7 @@ def find_changes(
     results.extend(find_rework_increases(db, filters, reference, exclude))
     results.extend(find_carrier_anomalies(db, filters, exclude))
     results.extend(find_contradictory_oks(db, filters, exclude))
+    results.extend(find_ok_outside_limits(db, filters, exclude))
     results = [(finding, onset) for finding, onset in results if worth_reporting(finding, onset)]
     order = {"critical": 0, "warning": 1, "info": 2}
     return sorted(
@@ -484,8 +485,8 @@ def find_program_changes(
 def worth_reporting(finding: ChangeFinding, onset: Onset) -> bool:
     """Ongoing findings always count (a critical one alarms on day 1). A past episode of a single
     day is a spike that is already over, not an event (real data: one-day rework spikes at A-FS-8).
-    A contradictory OK counts once: every such product is worth a look."""
-    return finding.kind == "contradictory_ok" or onset.ongoing or onset.periods >= 2
+    A contradictory OK or an OK outside the limits counts once: every such product is worth a look."""
+    return finding.kind in ("contradictory_ok", "ok_outside_limits") or onset.ongoing or onset.periods >= 2
 
 
 ZONE_ORDER = ["normal", "info", "warning", "critical"]
@@ -574,6 +575,55 @@ def find_contradictory_oks(db: Session, filters: Filters, exclude: str | None) -
             ongoing=bool((last_day - days.max()).days <= MAX_GAP_DAYS),
         )
         results.append((finding, onset))
+    return results
+
+
+LIMIT_COLUMNS = {"torque": ("torque_actual_nm", "torque_min_nm", "torque_max_nm", "torque_status"),
+                 "angle": ("angle_actual_deg", "angle_min_deg", "angle_max_deg", "angle_status")}
+
+
+def find_ok_outside_limits(db: Session, filters: Filters, exclude: str | None) -> list[tuple[ChangeFinding, Onset]]:
+    """OK rows (plc "I", flag of the metric "00") whose value lies outside the row's own limits, per
+    screw point and metric, first attempts and final results (real data: A-FS-23 24.11., 155.97 Nm
+    at 85-115 Nm, flagged OK). The flag contradicts the value; a value with flag 01 is no finding,
+    there the flag was right. Severity info; params: events (screw cases), n (screw cases of the
+    point), the most extreme value with its limits; product_ids to check.
+    """
+    rows = select_rows(get_dataset(db).rows, filters, exclude_batch=exclude)
+    results = []
+    for metric, (value, low, high, flag) in LIMIT_COLUMNS.items():
+        ok = (rows["plc_status"] == "I") & (rows[flag] == "00")
+        hit = (ok & ((rows[value] < rows[low]) | (rows[value] > rows[high]))).to_numpy()
+        for point, events in rows[hit].groupby("screw_point_id", observed=True):
+            if events.empty:
+                continue
+            point_final = rows[((rows["screw_point_id"] == point) & (rows["status"] == "00")).to_numpy()]
+            width = events[high] - events[low]
+            excess = ((events[value] - events[high]).clip(lower=0) + (events[low] - events[value]).clip(lower=0)) / width
+            worst = events.loc[excess.idxmax()]
+            days = events["day"].dt.date
+            last_day = point_final["day"].max().date()
+            finding = ChangeFinding(
+                kind="ok_outside_limits",
+                group=str(point),
+                metric=metric,
+                severity="info",
+                params={
+                    "events": int(events["product_id"].nunique()),
+                    "n": len(point_final),
+                    "value": float(worst[value]),
+                    "min": float(worst[low]),
+                    "max": float(worst[high]),
+                },
+                product_ids=sorted(events["product_id"].unique().tolist()),
+            )
+            onset = Onset(
+                started=days.min(),
+                detected=days.max(),
+                periods=int(days.nunique()),
+                ongoing=bool((last_day - days.max()).days <= MAX_GAP_DAYS),
+            )
+            results.append((finding, onset))
     return results
 
 

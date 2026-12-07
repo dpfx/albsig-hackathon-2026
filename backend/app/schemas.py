@@ -296,7 +296,7 @@ class FindingOut(BaseModel):
     """An observation, not a confirmed cause. The frontend builds the sentence from kind + params."""
 
     kind: Literal[
-        "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok"
+        "mean_shift", "spread_increase", "rework_increase", "program_change", "carrier_anomaly", "contradictory_ok", "ok_outside_limits"
     ]
     group: str = Field(description="Screw point.")
     metric: Literal["torque", "angle", "rework", "program", "measurement"]
@@ -309,7 +309,7 @@ class FindingOut(BaseModel):
         default_factory=dict,
         description="What it concerns beyond the screw point, e.g. {\"fixture_carrier\": \"230\"} (carrier_anomaly).",
     )
-    product_ids: list[str] = Field(default_factory=list, description="Products to check (contradictory_ok).")
+    product_ids: list[str] = Field(default_factory=list, description="Products to check (contradictory_ok, ok_outside_limits).")
     groups: list[GroupOut] = Field(
         default_factory=list,
         description="rework_increase: carriers/variants with clearly more reworked cases since the onset "
@@ -333,7 +333,9 @@ class FindingOut(BaseModel):
         "others_events/_n/_rate of all other carriers on the same days, factor, p_value (exact binomial test, "
         "smallest of the episode's windows), window_days, reason_<code>. "
         "contradictory_ok (metric measurement): events = final OK of the controller with torque and angle flag "
-        "NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg."
+        "NOK, n = all final results of the screw point in the period, zero_values = of them with 0 Nm and 0 deg. "
+        "ok_outside_limits (metric torque/angle): events = screw cases with an OK row (plc I, flag 00) whose "
+        "value lies outside its own limits, n = screw cases of the point, value/min/max = the most extreme one."
     )
     onset: OnsetOut | None = Field(
         description="Current run of deviating days: estimated start and latest day; null if over."
